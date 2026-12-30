@@ -592,6 +592,15 @@ pub struct WorkspaceView {
     _subscriptions: Vec<Subscription>,
 }
 
+fn open_external_url(url: &str) {
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(target_os = "windows")]
+    let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
 impl WorkspaceView {
     /// Builds the shell and its global services.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -4395,6 +4404,39 @@ impl WorkspaceView {
                             .tooltip("Toggle AI Copilot (Ctrl+Shift+I)")
                             .debug_selector(|| "titlebar-copilot-toggle".to_string())
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_copilot(cx))),
+                    )
+                    .child(
+                        Button::new("titlebar-docs")
+                            .small()
+                            .ghost()
+                            .icon(Icon::from(Lucide::Info))
+                            .accessibility_label("Docs")
+                            .tooltip("Docs & guides")
+                            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                                menu.min_w(px(260.))
+                                    .item(PopupMenuItem::new("Repository").on_click(|_, _, _| {
+                                        open_external_url("https://github.com/tonyappsystem/kestrel");
+                                    }))
+                                    .item(PopupMenuItem::new("README / Guide").on_click(|_, _, _| {
+                                        open_external_url("https://github.com/tonyappsystem/kestrel#readme");
+                                    }))
+                                    .separator()
+                                    .item(PopupMenuItem::new("Firebird Docs").on_click(|_, _, _| {
+                                        open_external_url("https://firebirdsql.org/en/documentation/");
+                                    }))
+                                    .item(PopupMenuItem::new("Firebird 5.0 Language Reference").on_click(|_, _, _| {
+                                        open_external_url("https://firebirdsql.org/file/documentation/html/en/refdocs/fblangref50/firebird-50-language-reference.html");
+                                    }))
+                                    .item(PopupMenuItem::new("Firebird 4.0 Language Reference").on_click(|_, _, _| {
+                                        open_external_url("https://firebirdsql.org/file/documentation/html/en/refdocs/fblangref40/firebird-40-language-reference.html");
+                                    }))
+                                    .item(PopupMenuItem::new("Firebird 3.0 Language Reference").on_click(|_, _, _| {
+                                        open_external_url("https://firebirdsql.org/file/documentation/html/en/refdocs/fblangref30/firebird-30-language-reference.html");
+                                    }))
+                                    .item(PopupMenuItem::new("Firebird 2.5 Language Reference").on_click(|_, _, _| {
+                                        open_external_url("https://firebirdsql.org/file/documentation/html/en/refdocs/fblangref25/firebird-25-language-reference.html");
+                                    }))
+                            }),
                     )
                     .child(
                         Button::new("titlebar-toggle-theme")
