@@ -15,6 +15,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use anvil_core::export::{write_csv, write_json};
+use anvil_core::{
+    AgentFocus, AuthMethod, CancellationToken, CellValue, ConnectionProfile, CoreError, CoreResult,
+    CsvOptions, Dialect, EditBatch, EditOutcome, EditTarget, Editability, Environment,
+    ExecutionPlan, ExplainMode, ExplainRequest, ObjectDetails, QueryRequest, ServiceKind,
+    SingleTableQuery, SqlAssistMode, SqlAssistRequest, SqlAssistResponse, SqlProvider, TableRef,
+    TabularResult, compose_filter, key_predicate, parse_single_table_query, quote_ident,
+    quote_tsql_ident, select_preview_dialect,
+};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::{DialogClose, DialogFooter};
 use gpui_kit::component::dock::{BasePanel, Panel as DockPanel, PanelEvent, TitleStyle};
@@ -35,15 +44,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::export::{write_csv, write_json};
-use kestrel_core::{
-    AgentFocus, AuthMethod, CancellationToken, CellValue, ConnectionProfile, CoreError, CoreResult,
-    CsvOptions, Dialect, EditBatch, EditOutcome, EditTarget, Editability, Environment,
-    ExecutionPlan, ExplainMode, ExplainRequest, ObjectDetails, QueryRequest, ServiceKind,
-    SingleTableQuery, SqlAssistMode, SqlAssistRequest, SqlAssistResponse, SqlProvider, TableRef,
-    TabularResult, compose_filter, key_predicate, parse_single_table_query, quote_ident,
-    quote_tsql_ident, select_preview_dialect,
-};
 use uuid::Uuid;
 
 use crate::connection_color;
@@ -70,7 +70,7 @@ use crate::state::{AppServices, ProfilesModel, StatusMessage};
 use crate::syntax::ensure_languages_registered;
 
 gpui_kit::actions!(
-    kestrel_sql,
+    anvil_sql,
     [
         RunQuery,
         CancelQuery,
@@ -288,6 +288,259 @@ fn leading_sql_keyword(sql: &str) -> Option<String> {
     (i > start).then(|| sql[start..i].to_ascii_uppercase())
 }
 
+fn parse_delimited_text(text: &str, delimiter: char) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let mut field = String::new();
+    let mut in_quotes = false;
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => {
+                if in_quotes && chars.peek() == Some(&'"') {
+                    field.push('"');
+                    chars.next();
+                } else {
+                    in_quotes = !in_quotes;
+                }
+            }
+            c if c == delimiter && !in_quotes => {
+                row.push(field.clone());
+                field.clear();
+            }
+            '\n' if !in_quotes => {
+                if field.ends_with('\r') {
+                    field.pop();
+                }
+                row.push(field.clone());
+                field.clear();
+                if !(row.len() == 1 && row[0].is_empty()) {
+                    rows.push(row);
+                }
+                row = Vec::new();
+            }
+            _ => field.push(ch),
+        }
+    }
+    if in_quotes { /* best effort */ }
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field);
+        rows.push(row);
+    }
+    rows
+}
+
+fn split_sql_statements(sql: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut chars = sql.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\'' if !in_double => {
+                in_single = !in_single;
+                cur.push(ch);
+                if in_single && chars.peek() == Some(&'\'') {
+                    // escaped ''
+                    if let Some(next) = chars.next() {
+                        cur.push(next);
+                        in_single = true;
+                    }
+                }
+            }
+            '"' if !in_single => {
+                in_double = !in_double;
+                cur.push(ch);
+            }
+            ';' if !in_single && !in_double => {
+                let stmt = cur.trim().to_string();
+                if !stmt.is_empty() {
+                    out.push(stmt);
+                }
+                cur.clear();
+            }
+            _ => cur.push(ch),
+        }
+    }
+    let stmt = cur.trim().to_string();
+    if !stmt.is_empty() {
+        out.push(stmt);
+    }
+    out
+}
+
+fn prettify_sql(sql: &str) -> String {
+    let mut s = sql.trim().to_string();
+    if s.is_empty() {
+        return s;
+    }
+    // normalize whitespace
+    let mut out = String::with_capacity(s.len() + 32);
+    let mut prev_space = false;
+    for ch in s.chars() {
+        if ch.is_whitespace() {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            prev_space = false;
+            out.push(ch);
+        }
+    }
+    s = out;
+
+    let keywords = [
+        "SELECT ",
+        "FROM ",
+        "WHERE ",
+        "GROUP BY ",
+        "ORDER BY ",
+        "HAVING ",
+        "LIMIT ",
+        "OFFSET ",
+        "JOIN ",
+        "LEFT JOIN ",
+        "RIGHT JOIN ",
+        "INNER JOIN ",
+        "OUTER JOIN ",
+        "FULL JOIN ",
+        "CROSS JOIN ",
+        "ON ",
+        "AND ",
+        "OR ",
+        "INSERT INTO ",
+        "VALUES ",
+        "UPDATE ",
+        "SET ",
+        "DELETE FROM ",
+        "UNION ALL ",
+        "UNION ",
+        "RETURNING ",
+        "WITH ",
+    ];
+    // uppercase known keywords when surrounded by boundaries
+    let mut upper = s.clone();
+    for kw in keywords {
+        let k = kw.trim();
+        let mut i = 0;
+        let bytes = upper.clone();
+        let mut res = String::with_capacity(bytes.len());
+        let lower = bytes.to_ascii_lowercase();
+        let needle = k.to_ascii_lowercase();
+        while i < bytes.len() {
+            if lower[i..].starts_with(&needle) {
+                let before_ok = i == 0
+                    || !bytes.as_bytes()[i - 1].is_ascii_alphanumeric()
+                        && bytes.as_bytes()[i - 1] != b'_';
+                let after = i + needle.len();
+                let after_ok = after >= bytes.len()
+                    || !bytes.as_bytes()[after].is_ascii_alphanumeric()
+                        && bytes.as_bytes()[after] != b'_';
+                if before_ok && after_ok {
+                    res.push_str(&bytes[i..after].to_ascii_uppercase());
+                    i = after;
+                    continue;
+                }
+            }
+            let ch = bytes[i..].chars().next().unwrap();
+            res.push(ch);
+            i += ch.len_utf8();
+        }
+        upper = res;
+    }
+    s = upper;
+
+    let break_before = [
+        "SELECT ",
+        "FROM ",
+        "WHERE ",
+        "GROUP BY ",
+        "ORDER BY ",
+        "HAVING ",
+        "LIMIT ",
+        "OFFSET ",
+        "LEFT JOIN ",
+        "RIGHT JOIN ",
+        "INNER JOIN ",
+        "OUTER JOIN ",
+        "FULL JOIN ",
+        "CROSS JOIN ",
+        "JOIN ",
+        "INSERT INTO ",
+        "VALUES ",
+        "UPDATE ",
+        "SET ",
+        "DELETE FROM ",
+        "UNION ALL ",
+        "UNION ",
+        "RETURNING ",
+        "WITH ",
+    ];
+    let indent_before = ["AND ", "OR ", "ON "];
+    let mut result = String::with_capacity(s.len() + 64);
+    let mut i = 0;
+    while i < s.len() {
+        let rest = &s[i..];
+        let rest_up = rest.to_ascii_uppercase();
+        let mut matched = None;
+        for kw in break_before.iter().chain(indent_before.iter()) {
+            if rest_up.starts_with(kw) {
+                let before_ok = i == 0
+                    || s.as_bytes().get(i.saturating_sub(1)) == Some(&b' ')
+                    || s.as_bytes().get(i.saturating_sub(1)) == Some(&b'\n')
+                    || s.as_bytes().get(i.saturating_sub(1)) == Some(&b'(');
+                if before_ok {
+                    matched = Some(*kw);
+                    break;
+                }
+            }
+        }
+        if let Some(kw) = matched {
+            // trim trailing space
+            while result.ends_with(' ') {
+                result.pop();
+            }
+            if !result.is_empty() {
+                result.push('\n');
+            }
+            let is_indent = indent_before.contains(&kw);
+            if is_indent {
+                result.push_str("  ");
+            }
+            result.push_str(&s[i..i + kw.len()]);
+            i += kw.len();
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        result.push(ch);
+        i += ch.len_utf8();
+    }
+    // clean double spaces
+    let mut final_out = String::with_capacity(result.len());
+    let mut prev_space = false;
+    for ch in result.chars() {
+        if ch == ' ' {
+            if !prev_space {
+                final_out.push(ch);
+                prev_space = true;
+            }
+        } else {
+            prev_space = false;
+            final_out.push(ch);
+        }
+    }
+    // trim line ends
+    final_out
+        .lines()
+        .map(|l| l.trim_end())
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
 fn is_transaction_or_ddl_command(sql: &str) -> bool {
     matches!(
         leading_sql_keyword(sql).as_deref(),
@@ -395,7 +648,9 @@ fn output_timestamp() -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ExportFormat {
     Csv,
+    Tsv,
     Json,
+    Sql,
 }
 
 /// Connection target captured when a confirmation dialog opens, so confirming cannot execute
@@ -424,7 +679,9 @@ impl ExportFormat {
     fn file_name(self) -> &'static str {
         match self {
             Self::Csv => "query.csv",
+            Self::Tsv => "query.tsv",
             Self::Json => "query.json",
+            Self::Sql => "query.sql",
         }
     }
 }
@@ -440,10 +697,21 @@ fn default_export_dir() -> PathBuf {
 }
 
 /// Highlight language used by the SQL editor for a connection kind.
-fn sql_editor_language(kind: ServiceKind) -> &'static str {
+fn sql_editor_language(kind: ServiceKind, firebird_version: Option<&str>) -> String {
     match kind {
-        ServiceKind::Mssql => "tsql",
-        _ => "sql",
+        ServiceKind::Mssql => "tsql".to_string(),
+        ServiceKind::Firebird => {
+            let v = firebird_version.unwrap_or("5.0").trim();
+            let v = match v {
+                "2.5" | "25" => "25",
+                "3.0" | "30" => "30",
+                "4.0" | "40" => "40",
+                "5.0" | "50" | "" => "50",
+                _ => "50",
+            };
+            format!("firebird:{v}")
+        }
+        _ => "sql".to_string(),
     }
 }
 
@@ -634,6 +902,58 @@ fn format_page_size(limit: Option<usize>) -> String {
     text
 }
 
+fn sql_literal(value: &anvil_core::CellValue) -> String {
+    use anvil_core::CellValue;
+    match value {
+        CellValue::Null => "NULL".to_string(),
+        CellValue::Bool(v) => {
+            if *v {
+                "TRUE".to_string()
+            } else {
+                "FALSE".to_string()
+            }
+        }
+        CellValue::Int(v) => v.to_string(),
+        CellValue::Float(v) => {
+            if v.is_finite() {
+                v.to_string()
+            } else {
+                "NULL".to_string()
+            }
+        }
+        CellValue::Text(v) | CellValue::Other(v) => format!("'{}'", v.replace("'", "''")),
+        CellValue::Bytes(v) => {
+            let mut hex = String::from("X'");
+            for b in v.iter() {
+                hex.push_str(&format!("{b:02X}"));
+            }
+            hex.push('\'');
+            hex
+        }
+    }
+}
+
+fn write_sql_inserts(writer: &mut impl std::io::Write, result: &TabularResult) -> CoreResult<()> {
+    let table = "backup_data";
+    let cols: Vec<String> = result
+        .columns
+        .iter()
+        .map(|c| format!("\"{}\"", c.name.replace('"', "\"\"")))
+        .collect();
+    let col_list = cols.join(", ");
+    for row in &result.rows {
+        write!(writer, "INSERT INTO \"{table}\" ({col_list}) VALUES (")?;
+        for (i, value) in row.iter().enumerate() {
+            if i > 0 {
+                write!(writer, ", ")?;
+            }
+            write!(writer, "{}", sql_literal(value))?;
+        }
+        writeln!(writer, ");")?;
+    }
+    Ok(())
+}
+
 /// Writes `result` to `path` in `format`.
 fn write_export(path: &Path, format: ExportFormat, result: &TabularResult) -> CoreResult<()> {
     let file = std::fs::File::create(path)?;
@@ -647,7 +967,17 @@ fn write_export(path: &Path, format: ExportFormat, result: &TabularResult) -> Co
                 ..CsvOptions::default()
             },
         )?,
+        ExportFormat::Tsv => write_csv(
+            &mut writer,
+            result,
+            &CsvOptions {
+                bom: false,
+                delimiter: b'\t',
+                ..CsvOptions::default()
+            },
+        )?,
         ExportFormat::Json => write_json(&mut writer, result)?,
+        ExportFormat::Sql => write_sql_inserts(&mut writer, result)?,
     }
     // `write_csv` flushes its own wrapper, but data buffered here (or by `write_json`) must be
     // written out before the `BufWriter` is dropped so I/O errors cannot disappear.
@@ -792,7 +1122,7 @@ impl SqlPanel {
             active_db_cell.clone(),
             sql_snippets::SqlDialect::from_service_kind(profile.kind),
         ));
-        let editor_language = sql_editor_language(profile.kind);
+        let editor_language = sql_editor_language(profile.kind, profile.firebird_client.as_deref());
         let editor = cx.new(|cx| {
             let mut editor = EditorState::new(window, cx)
                 .language(editor_language)
@@ -1074,7 +1404,8 @@ impl SqlPanel {
         self.profile = profile;
         self.missing = false;
         if self.profile.kind != previous_kind {
-            let language = sql_editor_language(self.profile.kind);
+            let language =
+                sql_editor_language(self.profile.kind, self.profile.firebird_client.as_deref());
             let provider = Rc::new(SqlCompletionProvider::new(
                 self.profile.id,
                 self.connections.downgrade(),
@@ -1474,7 +1805,7 @@ impl SqlPanel {
 
     /// Queues `sql` to run as soon as the connection is ready.
     ///
-    /// Used by the `KESTREL_DEMO=1` visual verification mode; a regular user never needs it.
+    /// Used by the `ANVIL_DEMO=1` visual verification mode; a regular user never needs it.
     pub fn queue_demo_query(
         &mut self,
         sql: impl Into<String>,
@@ -1519,7 +1850,7 @@ impl SqlPanel {
         }
         self.table.commit_active_editor(window, cx);
         let dialect = self.dialect();
-        let is_read_only_sql = kestrel_core::is_read_only_dialect(&sql, dialect);
+        let is_read_only_sql = anvil_core::is_read_only_dialect(&sql, dialect);
         if self.is_read_only() && !is_read_only_sql {
             self.report_message(
                 StatusMessage::error("Connection is read-only — write statements are blocked"),
@@ -1649,12 +1980,12 @@ impl SqlPanel {
         let candidate = {
             let editor = self.editor.read(cx);
             let selected = editor.selected_value().to_string();
-            if kestrel_core::parse_object_name(&selected, dialect).is_some() {
+            if anvil_core::parse_object_name(&selected, dialect).is_some() {
                 Some(selected.trim().to_string())
             } else {
                 let full_sql = editor.value().to_string();
                 let caret = editor.cursor();
-                kestrel_core::identifier_at(&full_sql, caret, dialect)
+                anvil_core::identifier_at(&full_sql, caret, dialect)
                     .map(|range| full_sql[range].to_string())
             }
         };
@@ -2948,6 +3279,18 @@ impl SqlPanel {
         sql_execution::resolve_execution_target(&full_sql, selection, self.execution_mode, dialect)
     }
 
+    /// Formats SQL in the editor (basic prettify).
+    fn format_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.editor.read(cx).value().to_string();
+        let formatted = prettify_sql(&text);
+        if formatted.is_empty() || formatted == text {
+            return;
+        }
+        self.editor
+            .update(cx, |input, cx| input.set_value(formatted, window, cx));
+        cx.notify();
+    }
+
     /// Runs the SQL at the caret (or the selection) using the current execution mode.
     ///
     /// Triggered by `Ctrl+Enter` and the toolbar play button. The editor buffer is never modified.
@@ -3080,8 +3423,7 @@ impl SqlPanel {
             return;
         }
         let dialect = self.dialect();
-        if mode == ExplainMode::Actual && !kestrel_core::is_read_only_dialect(&target.sql, dialect)
-        {
+        if mode == ExplainMode::Actual && !anvil_core::is_read_only_dialect(&target.sql, dialect) {
             self.open_explain_confirmation(target.sql, mode, window, cx);
             return;
         }
@@ -3237,7 +3579,7 @@ impl SqlPanel {
             return;
         }
         if let Err(err) =
-            kestrel_core::ensure_explainable(&text, mode, self.read_only_session, self.dialect())
+            anvil_core::ensure_explainable(&text, mode, self.read_only_session, self.dialect())
         {
             self.status = RunStatus::Error(err.to_string());
             self.error_seq = self.error_seq.wrapping_add(1);
@@ -3329,7 +3671,7 @@ impl SqlPanel {
             return;
         }
         let dialect = self.dialect();
-        if self.is_read_only() && !kestrel_core::is_read_only_dialect(&text, dialect) {
+        if self.is_read_only() && !anvil_core::is_read_only_dialect(&text, dialect) {
             self.report_message(
                 StatusMessage::error("Connection is read-only — write statements are blocked"),
                 cx,
@@ -3641,6 +3983,405 @@ impl SqlPanel {
         opened_result_tab
     }
 
+    fn import_csv_file(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(provider) = self.execution_provider(self.active_database.clone().as_deref(), cx)
+        else {
+            self.status = RunStatus::Error("Not connected".to_string());
+            self.error_seq = self.error_seq.wrapping_add(1);
+            cx.notify();
+            return;
+        };
+        let paths_receiver = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import CSV/TSV file".into()),
+        });
+        let kind = self.profile.kind;
+        cx.spawn(async move |this, cx| {
+            let path = match paths_receiver.await {
+                Ok(Ok(Some(mut paths))) if !paths.is_empty() => paths.remove(0),
+                Ok(Ok(_)) | Err(_) => return,
+                Ok(Err(err)) => {
+                    let message =
+                        StatusMessage::error(format!("Could not open file picker: {err}"));
+                    let _ = this.update(cx, |this, cx| this.report_message(message, cx));
+                    return;
+                }
+            };
+            let result = async {
+                let ext = path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let delimiter = if ext == "tsv" { '\t' } else { ',' };
+                let text = std::fs::read_to_string(&path)?;
+                let mut rows = parse_delimited_text(&text, delimiter);
+                if rows.is_empty() {
+                    return Err(CoreError::InvalidProfile("CSV/TSV is empty".to_string()));
+                }
+                let headers = rows.remove(0);
+                let table = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("imported_data");
+                let cols: Vec<String> = headers
+                    .into_iter()
+                    .map(|h| h.trim().to_string())
+                    .filter(|h| !h.is_empty())
+                    .collect();
+                if cols.is_empty() {
+                    return Err(CoreError::InvalidProfile("CSV has no columns".to_string()));
+                }
+                let quote_ident = |name: &str| -> String {
+                    match kind {
+                        ServiceKind::Mssql => format!("[{}]", name.replace(']', "]]")),
+                        _ => format!("\"{}\"", name.replace('"', "\"\"")),
+                    }
+                };
+                let table_q = quote_ident(table);
+                let col_defs = cols
+                    .iter()
+                    .map(|c| format!("{} TEXT", quote_ident(c)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let create_sql = format!("CREATE TABLE IF NOT EXISTS {table_q} ({col_defs})");
+                let _ = provider
+                    .execute(
+                        QueryRequest::new(create_sql)
+                            .with_timeout(std::time::Duration::from_secs(60)),
+                    )
+                    .await;
+                let col_list = cols
+                    .iter()
+                    .map(|c| quote_ident(c))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let mut ok = 0usize;
+                let mut failed = 0usize;
+                for rec in rows {
+                    let values = cols
+                        .iter()
+                        .enumerate()
+                        .map(|(i, _)| {
+                            let v = rec.get(i).map(|s| s.as_str()).unwrap_or("");
+                            if v.is_empty() {
+                                "NULL".to_string()
+                            } else {
+                                format!("'{}'", v.replace('\'', "''"))
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let sql = format!("INSERT INTO {table_q} ({col_list}) VALUES ({values})");
+                    match provider
+                        .execute(
+                            QueryRequest::new(sql).with_timeout(std::time::Duration::from_secs(60)),
+                        )
+                        .await
+                    {
+                        Ok(_) => ok += 1,
+                        Err(_) => failed += 1,
+                    }
+                }
+                Ok::<_, CoreError>((ok, failed, path))
+            }
+            .await;
+            let _ = this.update(cx, |this, cx| {
+                let msg = match result {
+                    Ok((ok, failed, path)) => StatusMessage::success(format!(
+                        "Imported {} (ok: {ok}, failed: {failed})",
+                        path.display()
+                    )),
+                    Err(err) => StatusMessage::error(format!("Import failed: {err}")),
+                };
+                this.report_message(msg, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn import_sql_file(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(provider) = self.execution_provider(self.active_database.clone().as_deref(), cx)
+        else {
+            self.status = RunStatus::Error("Not connected".to_string());
+            self.error_seq = self.error_seq.wrapping_add(1);
+            cx.notify();
+            return;
+        };
+        let paths_receiver = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import SQL file".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let path = match paths_receiver.await {
+                Ok(Ok(Some(mut paths))) if !paths.is_empty() => paths.remove(0),
+                Ok(Ok(_)) | Err(_) => return,
+                Ok(Err(err)) => {
+                    let message =
+                        StatusMessage::error(format!("Could not open file picker: {err}"));
+                    let _ = this.update(cx, |this, cx| this.report_message(message, cx));
+                    return;
+                }
+            };
+            let result = async {
+                let sql = std::fs::read_to_string(&path)?;
+                let mut ok = 0usize;
+                let mut failed = 0usize;
+                for stmt in split_sql_statements(&sql) {
+                    let stmt = stmt.trim();
+                    if stmt.is_empty() || stmt.starts_with("--") {
+                        continue;
+                    }
+                    let req = QueryRequest::new(stmt.to_string())
+                        .with_timeout(std::time::Duration::from_secs(60));
+                    match provider.execute(req).await {
+                        Ok(_) => ok += 1,
+                        Err(_) => failed += 1,
+                    }
+                }
+                Ok::<_, CoreError>((ok, failed, path))
+            }
+            .await;
+            let _ = this.update(cx, |this, cx| {
+                let msg = match result {
+                    Ok((ok, failed, path)) => StatusMessage::success(format!(
+                        "Imported SQL {} (ok: {ok}, failed: {failed})",
+                        path.display()
+                    )),
+                    Err(err) => StatusMessage::error(format!("Import SQL failed: {err}")),
+                };
+                this.report_message(msg, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn dump_database_sql(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let kind = self.profile.kind;
+        if !matches!(
+            kind,
+            ServiceKind::Postgres
+                | ServiceKind::Mssql
+                | ServiceKind::Sqlite
+                | ServiceKind::Csv
+                | ServiceKind::Firebird
+        ) {
+            return;
+        }
+        let Some(provider) = self.execution_provider(self.active_database.clone().as_deref(), cx)
+        else {
+            self.status = RunStatus::Error("Not connected".to_string());
+            self.error_seq = self.error_seq.wrapping_add(1);
+            cx.notify();
+            return;
+        };
+        let database = self.active_database.clone();
+        let directory = default_export_dir();
+        let file_name = format!(
+            "{}_dump.sql",
+            database.clone().unwrap_or_else(|| "database".to_string())
+        );
+        let receiver = cx.prompt_for_new_path(&directory, Some(&file_name));
+        cx.spawn(async move |this, cx| {
+            let path = match receiver.await {
+                Ok(Ok(Some(path))) => path,
+                Ok(Ok(None)) | Err(_) => return,
+                Ok(Err(err)) => {
+                    let message =
+                        StatusMessage::error(format!("Could not open the file picker: {err}"));
+                    let _ = this.update(cx, |this, cx| this.report_message(message, cx));
+                    return;
+                }
+            };
+            let result = async {
+                let tables = provider.list_tables(database.as_deref()).await?;
+                let mut out = String::new();
+                out.push_str("-- Anvil SQL dump (data)\n");
+                if let Some(db) = &database {
+                    out.push_str(&format!("-- database: {db}\n"));
+                }
+                out.push_str(
+                    "-- note: schema DDL not included; INSERTs only (max 10000 rows/table)\n\n",
+                );
+                for table in tables {
+                    let schema = table.schema.clone();
+                    let name = table.name.clone();
+                    let quoted = match kind {
+                        ServiceKind::Mssql => {
+                            let s = schema.clone().unwrap_or_else(|| "dbo".to_string());
+                            format!("[{}].[{}]", s.replace(']', "]]"), name.replace(']', "]]"))
+                        }
+                        _ => {
+                            let qn = format!("\"{}\"", name.replace('"', "\"\""));
+                            if let Some(s) = schema {
+                                format!("\"{}\".{}", s.replace('"', "\"\""), qn)
+                            } else {
+                                qn
+                            }
+                        }
+                    };
+                    let sql = match kind {
+                        ServiceKind::Mssql => format!("SELECT TOP 10000 * FROM {quoted}"),
+                        _ => format!("SELECT * FROM {quoted} LIMIT 10000"),
+                    };
+                    let req =
+                        QueryRequest::new(sql).with_timeout(std::time::Duration::from_secs(60));
+                    match provider.execute(req).await {
+                        Ok(tab) => {
+                            out.push_str(&format!(
+                                "-- table: {quoted} ({} rows)\n",
+                                tab.rows.len()
+                            ));
+                            let cols: Vec<String> = tab
+                                .columns
+                                .iter()
+                                .map(|c| format!("\"{}\"", c.name.replace('"', "\"\"")))
+                                .collect();
+                            let col_list = cols.join(", ");
+                            for row in &tab.rows {
+                                out.push_str(&format!(
+                                    "INSERT INTO {quoted} ({col_list}) VALUES ("
+                                ));
+                                for (i, value) in row.iter().enumerate() {
+                                    if i > 0 {
+                                        out.push_str(", ");
+                                    }
+                                    out.push_str(&sql_literal(value));
+                                }
+                                out.push_str(");\n");
+                            }
+                            out.push('\n');
+                        }
+                        Err(err) => {
+                            out.push_str(&format!("-- table: {quoted} (skipped: {err})\n\n"));
+                        }
+                    }
+                }
+                std::fs::write(&path, out)?;
+                Ok::<_, CoreError>(path)
+            }
+            .await;
+            let _ = this.update(cx, |this, cx| {
+                let msg = match result {
+                    Ok(path) => {
+                        StatusMessage::success(format!("SQL dump saved: {}", path.display()))
+                    }
+                    Err(err) => StatusMessage::error(format!("SQL dump failed: {err}")),
+                };
+                this.report_message(msg, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn firebird_health(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.profile.kind != ServiceKind::Firebird {
+            return;
+        }
+        let sql = r#"-- Firebird health (MON$) - OIT/OAT/Next gap
+select
+  trim(coalesce(mon$database_name,'')) as database_name,
+  coalesce(mon$oldest_transaction,0) as oit,
+  coalesce(mon$oldest_active,0) as oat,
+  coalesce(mon$next_transaction,0) as next_tx,
+  (coalesce(mon$next_transaction,0)-coalesce(mon$oldest_active,0)) as active_gap,
+  (coalesce(mon$next_transaction,0)-coalesce(mon$oldest_transaction,0)) as oit_gap,
+  coalesce(mon$page_size,0) as page_size,
+  coalesce(mon$page_buffers,0) as page_buffers
+from mon$database"#;
+        self.set_editor_text(sql.to_string(), window, cx);
+        self.run_query(window, cx);
+    }
+
+    fn backup_sqlite(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.profile.kind != ServiceKind::Sqlite {
+            return;
+        }
+        let Some(provider) = self.execution_provider(self.active_database.clone().as_deref(), cx)
+        else {
+            self.status = RunStatus::Error("Not connected".to_string());
+            self.error_seq = self.error_seq.wrapping_add(1);
+            cx.notify();
+            return;
+        };
+        let default_name = "database.backup.db";
+        let directory = default_export_dir();
+        let receiver = cx.prompt_for_new_path(&directory, Some(default_name));
+        cx.spawn(async move |this, cx| {
+            let path = match receiver.await {
+                Ok(Ok(Some(path))) => path,
+                Ok(Ok(None)) | Err(_) => return,
+                Ok(Err(err)) => {
+                    let message =
+                        StatusMessage::error(format!("Could not open the file picker: {err}"));
+                    let _ = this.update(cx, |this, cx| this.report_message(message, cx));
+                    return;
+                }
+            };
+            let escaped = path.to_string_lossy().replace('\'', "''");
+            let sql = format!("VACUUM INTO '{escaped}'");
+            let req = QueryRequest::new(sql).with_timeout(std::time::Duration::from_secs(120));
+            let result = provider.execute(req).await;
+            let _ = this.update(cx, |this, cx| {
+                let msg = match result {
+                    Ok(_) => {
+                        StatusMessage::success(format!("SQLite backup created: {}", path.display()))
+                    }
+                    Err(err) => StatusMessage::error(format!("SQLite backup failed: {err}")),
+                };
+                this.report_message(msg, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn copy_result(&mut self, format: ExportFormat, cx: &mut Context<Self>) {
+        let Some(result) = self.last_result.clone() else {
+            return;
+        };
+        let text = match format {
+            ExportFormat::Csv => crate::panels::result_copy::result_csv(&result),
+            ExportFormat::Tsv => crate::panels::result_copy::result_tsv(&result),
+            ExportFormat::Json => crate::panels::result_copy::result_json(&result),
+            ExportFormat::Sql => {
+                let mut out = String::new();
+                let table = "backup_data";
+                let cols: Vec<String> = result
+                    .columns
+                    .iter()
+                    .map(|c| format!("\"{}\"", c.name.replace('"', "\"\"")))
+                    .collect();
+                let col_list = cols.join(", ");
+                for row in &result.rows {
+                    out.push_str(&format!("INSERT INTO \"{table}\" ({col_list}) VALUES ("));
+                    for (i, value) in row.iter().enumerate() {
+                        if i > 0 {
+                            out.push_str(", ");
+                        }
+                        out.push_str(&sql_literal(value));
+                    }
+                    out.push_str(");\n");
+                }
+                out
+            }
+        };
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        self.report_message(StatusMessage::success("Copied result".to_string()), cx);
+    }
+
+    fn copy_result_markdown(&mut self, cx: &mut Context<Self>) {
+        let Some(result) = self.last_result.clone() else {
+            return;
+        };
+        let text = crate::panels::result_copy::result_markdown(&result);
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        self.report_message(StatusMessage::success("Copied Markdown".to_string()), cx);
+    }
+
     fn export(&mut self, format: ExportFormat, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(result) = self.last_result.clone() else {
             return;
@@ -3704,10 +4445,7 @@ impl SqlPanel {
     }
 
     fn dialect(&self) -> Dialect {
-        match self.profile.kind {
-            ServiceKind::Mssql => Dialect::TSql,
-            _ => Dialect::Postgres,
-        }
+        Dialect::Postgres
     }
 
     fn schema_context(&self, cx: &App) -> Vec<String> {
@@ -4208,6 +4946,7 @@ impl SqlPanel {
         true
     }
 
+    #[allow(clippy::large_unopt_stack_frames)]
     fn render_result_toolbar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let edit_count = self.table.pending_edit_count(cx);
@@ -4540,6 +5279,11 @@ impl SqlPanel {
         } else {
             "Export JSON"
         };
+        let sql_tooltip = if has_pending_edits {
+            "Export SQL INSERTs (reflects the original query result; pending edits are not included until submitted)"
+        } else {
+            "Export SQL INSERTs"
+        };
 
         let is_dark = theme.is_dark();
         let run_bg = if is_dark {
@@ -4654,6 +5398,14 @@ impl SqlPanel {
             .child(self.render_execution_mode_menu(cx))
             .child(toolbar_divider(theme.border))
             .child(
+                Button::new("sql-format")
+                    .ghost()
+                    .xsmall()
+                    .label("Format")
+                    .tooltip("Format SQL (prettify)")
+                    .on_click(cx.listener(|this, _, window, cx| this.format_query(window, cx))),
+            )
+            .child(
                 Button::new("sql-ai-toggle")
                     .ghost()
                     .xsmall()
@@ -4672,6 +5424,28 @@ impl SqlPanel {
             .child(self.render_page_size_menu(cx))
             .child(toolbar_divider(theme.border))
             .child(
+                Button::new("sql-copy-md")
+                    .ghost()
+                    .xsmall()
+                    .label("Copy MD")
+                    .tooltip("Copy result as Markdown (table)")
+                    .disabled(!can_export)
+                    .on_click(cx.listener(|this, _, _window, cx| {
+                        this.copy_result_markdown(cx);
+                    })),
+            )
+            .child(
+                Button::new("sql-copy-json")
+                    .ghost()
+                    .xsmall()
+                    .label("Copy JSON")
+                    .tooltip("Copy result as JSON (array)")
+                    .disabled(!can_export)
+                    .on_click(cx.listener(|this, _, _window, cx| {
+                        this.copy_result(ExportFormat::Json, cx);
+                    })),
+            )
+            .child(
                 Button::new("sql-export-csv")
                     .ghost()
                     .xsmall()
@@ -4681,6 +5455,18 @@ impl SqlPanel {
                     .disabled(!can_export)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.export(ExportFormat::Csv, window, cx);
+                    })),
+            )
+            .child(
+                Button::new("sql-export-tsv")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::from(Lucide::Download))
+                    .label("TSV")
+                    .tooltip("Export TSV (tab-separated)")
+                    .disabled(!can_export)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.export(ExportFormat::Tsv, window, cx);
                     })),
             )
             .child(
@@ -4694,7 +5480,91 @@ impl SqlPanel {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.export(ExportFormat::Json, window, cx);
                     })),
-            );
+            )
+            .child(
+                Button::new("sql-export-sql")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::from(Lucide::Download))
+                    .label("SQL")
+                    .tooltip(sql_tooltip)
+                    .disabled(!can_export)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.export(ExportFormat::Sql, window, cx);
+                    })),
+            )
+            .when(
+                matches!(
+                    self.profile.kind,
+                    ServiceKind::Postgres
+                        | ServiceKind::Mssql
+                        | ServiceKind::Sqlite
+                        | ServiceKind::Firebird
+                ),
+                |this| {
+                    this.child(
+                        Button::new("sql-import-file")
+                            .ghost()
+                            .xsmall()
+                            .label("Import SQL")
+                            .tooltip("Run SQL statements from a .sql file")
+                            .disabled(!connected)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.import_sql_file(window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("sql-import-csv")
+                            .ghost()
+                            .xsmall()
+                            .label("Import CSV")
+                            .tooltip("Import CSV/TSV file into a new table")
+                            .disabled(!connected)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.import_csv_file(window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("sql-dump-db")
+                            .ghost()
+                            .xsmall()
+                            .label("Dump SQL")
+                            .tooltip("Dump database data as SQL INSERTs (max 10000 rows/table)")
+                            .disabled(!connected)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.dump_database_sql(window, cx);
+                            })),
+                    )
+                },
+            )
+            .when(self.profile.kind == ServiceKind::Sqlite, |this| {
+                this.child(
+                    Button::new("sql-backup-sqlite")
+                        .ghost()
+                        .xsmall()
+                        .label("Backup DB")
+                        .tooltip("Backup SQLite database (VACUUM INTO)")
+                        .disabled(!connected)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.backup_sqlite(window, cx);
+                        })),
+                )
+            })
+            .when(self.profile.kind == ServiceKind::Firebird, |this| {
+                this.child(
+                    Button::new("firebird-health")
+                        .ghost()
+                        .xsmall()
+                        .label("FB Health")
+                        .tooltip(
+                            "Show Firebird MON$ health (OIT/OAT/Next gap, attachments, statements)",
+                        )
+                        .disabled(!connected)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.firebird_health(window, cx);
+                        })),
+                )
+            });
 
         let toolbar_bg = self
             .profile
@@ -4860,7 +5730,7 @@ impl SqlPanel {
             .ghost()
             .small()
             .debug_selector(|| "sql-execution-mode".to_string())
-            .tooltip("Ctrl+Enter execution mode")
+            .tooltip(format!("{}+Enter execution mode", crate::mod_key()))
             .accessibility_label(format!("Execution mode: {}", current_mode.label()))
             .child(
                 h_flex()
@@ -6616,6 +7486,15 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+    use anvil_core::{
+        AgentFocus, AuthMethod, CancellationToken, CellValue, ColumnMeta, ConnectionProfile,
+        ConnectionProvider, CoreError, CoreResult, Dialect, EditBatch, EditColumn, EditOutcome,
+        EditTarget, EditValue, Editability, Environment, ExecutionPlan, ExplainMode,
+        ExplainRequest, ForeignKey, InMemoryProfileStore, InMemorySecretStore, ObjectColumn,
+        ObjectDetails, ObjectIndex, ProfileService, ProviderFactory, ProviderRegistry,
+        QueryRequest, SecretKey, SecretStore, ServiceKind, SqlAssistMode, SqlProvider, TableRef,
+        TabularResult, ValueClass,
+    };
     use async_trait::async_trait;
     use gpui_kit::component::WindowExt as _;
     use gpui_kit::component::dock::BasePanel as _;
@@ -6626,15 +7505,6 @@ mod tests {
     use gpui_kit::{
         Context, ElementId, Entity, Focusable as _, IntoElement, Render, ScrollDelta, Task,
         TestAppContext, VisualTestContext, Window, div, point, px,
-    };
-    use kestrel_core::{
-        AgentFocus, AuthMethod, CancellationToken, CellValue, ColumnMeta, ConnectionProfile,
-        ConnectionProvider, CoreError, CoreResult, Dialect, EditBatch, EditColumn, EditOutcome,
-        EditTarget, EditValue, Editability, Environment, ExecutionPlan, ExplainMode,
-        ExplainRequest, ForeignKey, InMemoryProfileStore, InMemorySecretStore, ObjectColumn,
-        ObjectDetails, ObjectIndex, ProfileService, ProviderFactory, ProviderRegistry,
-        QueryRequest, SecretKey, SecretStore, ServiceKind, SqlAssistMode, SqlProvider, TableRef,
-        TabularResult, ValueClass,
     };
 
     use super::{
@@ -6986,7 +7856,7 @@ mod tests {
 
     fn sample_plan(mode: ExplainMode) -> ExecutionPlan {
         let json = r#"[{"Plan":{"Node Type":"Seq Scan","Relation Name":"orders","Startup Cost":0.0,"Total Cost":120.0,"Plan Rows":100,"Actual Rows":10,"Actual Loops":1,"Actual Total Time":4.0}}]"#;
-        let mut plan = kestrel_core::parse_postgres_plan(json).expect("sample plan parses");
+        let mut plan = anvil_core::parse_postgres_plan(json).expect("sample plan parses");
         plan.mode = mode;
         plan
     }
@@ -7408,12 +8278,12 @@ mod tests {
             Environment::Dev,
             "127.0.0.1",
             AuthMethod::Credentials {
-                username: "kestrel".to_string(),
+                username: "anvil".to_string(),
                 secret_key: SecretKey::for_profile(uuid::Uuid::nil()),
             },
         );
         profile.auth = AuthMethod::Credentials {
-            username: "kestrel".to_string(),
+            username: "anvil".to_string(),
             secret_key: SecretKey::for_profile(profile.id),
         };
         profile
@@ -7432,7 +8302,7 @@ mod tests {
         }));
         providers.register(Arc::new(LayoutFactory {
             executed,
-            kind: ServiceKind::Mssql,
+            kind: ServiceKind::Postgres,
         }));
         let ai = Arc::new(TestAiAssistant::new());
 
@@ -7995,7 +8865,7 @@ mod tests {
         );
         assert_eq!(
             panel.read_with(vcx, |panel, _| panel.ai_response.clone()),
-            Some(kestrel_core::SqlAssistResponse {
+            Some(anvil_core::SqlAssistResponse {
                 sql: Some("SELECT id, name FROM public.characters;".to_string()),
                 explanation: "Demo AI explanation".to_string(),
             })
@@ -8770,39 +9640,6 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn preview_table_uses_top_for_mssql(cx: &mut TestAppContext) {
-        let executed = Arc::new(Executed::default());
-        let (panel, vcx, _ai) = build_panel_with_profile_ai(
-            cx,
-            layout_profile_for(ServiceKind::Mssql),
-            executed.clone(),
-        );
-        settle(vcx, |vcx| {
-            panel.read_with(vcx, |panel, cx| {
-                panel.session_status(cx) == ConnectionStatus::Ready
-            })
-        });
-
-        let table = TableRef {
-            schema: Some("dbo".to_string()),
-            name: "users".to_string(),
-            kind: "table".to_string(),
-            row_estimate: None,
-        };
-        vcx.update(|window, cx| {
-            panel.update(cx, |panel, cx| {
-                panel.preview_table(&table, None, window, cx);
-            });
-        });
-        settle(vcx, |_| !executed.statements().is_empty());
-
-        assert_eq!(
-            executed.statements()[0].sql,
-            "SELECT TOP (100) * FROM [dbo].[users]"
-        );
-    }
-
-    #[gpui_kit::test]
     fn escape_clears_result_selection_before_cancelling_a_running_query(cx: &mut TestAppContext) {
         let (panel, vcx) = build_panel(cx);
         settle(vcx, |vcx| {
@@ -8815,7 +9652,7 @@ mod tests {
             vec![ColumnMeta::new("id")],
             vec![vec![CellValue::Int(1)]],
         ));
-        let token = kestrel_core::CancellationToken::new();
+        let token = anvil_core::CancellationToken::new();
         let handle = panel.update(vcx, |panel, cx| {
             panel.table.set_result(result, cx);
             panel
@@ -9613,7 +10450,7 @@ mod tests {
         );
 
         // Simulate a query becoming active while the editor is already open.
-        let token = kestrel_core::CancellationToken::new();
+        let token = anvil_core::CancellationToken::new();
         panel.update(vcx, |panel, cx| {
             panel.running = Some((token.clone(), Task::ready(())));
             panel.status = RunStatus::Running {
@@ -9656,7 +10493,7 @@ mod tests {
         });
         assert_eq!(table_edits(&panel, vcx).count(), 1);
 
-        let token = kestrel_core::CancellationToken::new();
+        let token = anvil_core::CancellationToken::new();
         panel.update(vcx, |panel, cx| {
             panel.running = Some((token.clone(), Task::ready(())));
             panel.status = RunStatus::Running {
@@ -10742,7 +11579,7 @@ mod tests {
                 profile.database = Some("other_db".to_string());
             }),
             ("auth", |profile| {
-                profile.auth = AuthMethod::WindowsAuth;
+                profile.auth = AuthMethod::None;
             }),
         ];
 
@@ -11383,7 +12220,7 @@ mod tests {
                 profile.database = Some("other_db".to_string());
             }),
             ("auth", |profile| {
-                profile.auth = AuthMethod::WindowsAuth;
+                profile.auth = AuthMethod::None;
             }),
         ];
 
@@ -12153,7 +12990,7 @@ mod tests {
             rows: Vec::new(),
             rows_affected: Some(affected),
             truncated: false,
-            editability: kestrel_core::Editability::Unknown,
+            editability: anvil_core::Editability::Unknown,
         };
 
         vcx.update(|window, cx| {

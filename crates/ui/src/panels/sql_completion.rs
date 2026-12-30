@@ -9,9 +9,9 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
+use anvil_core::{ColumnMeta, TableRef};
 use gpui_kit::component::input::{CompletionProvider, Rope, RopeExt};
 use gpui_kit::{App, Task, WeakEntity, Window};
-use kestrel_core::{ColumnMeta, TableRef};
 use lsp_types::{
     CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit,
     CompletionTriggerKind, Range as LspRange, TextEdit,

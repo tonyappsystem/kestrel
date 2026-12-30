@@ -1,9 +1,9 @@
-//! Translation of a Kestrel [`ConnectionProfile`] into a `tiberius` configuration.
+//! Translation of a Anvil [`ConnectionProfile`] into a `tiberius` configuration.
 //!
 //! Named instances (`host\INSTANCE`) are passed to tiberius' SQL Browser support: the host is
 //! split, the instance name is set and tiberius resolves the dynamic port over SSRP (UDP 1434).
 
-use kestrel_core::{
+use anvil_core::{
     AuthMethod, ConnectionProfile, CoreError, CoreResult, SecretStore, ServiceKind, TlsMode,
 };
 use tiberius::{AuthMethod as TiberiusAuth, Config, EncryptionLevel};
@@ -67,7 +67,7 @@ pub fn build_config(profile: &ConnectionProfile, secrets: &dyn SecretStore) -> C
 
     let mut config = Config::new();
     config.host(&host);
-    config.application_name("Kestrel");
+    config.application_name("Anvil");
     config.encryption(encryption_level(profile.tls));
     if trust_server_certificate(profile.tls) {
         config.trust_cert();
@@ -137,7 +137,7 @@ fn windows_auth() -> CoreResult<TiberiusAuth> {
 
 #[cfg(test)]
 mod tests {
-    use kestrel_core::{Environment, InMemorySecretStore, SecretKey};
+    use anvil_core::{Environment, InMemorySecretStore, SecretKey};
     use uuid::Uuid;
 
     use super::*;
@@ -265,9 +265,9 @@ mod tests {
     #[test]
     fn rejects_unsupported_authentication() {
         let mut profile = profile("sql.internal");
-        profile.auth = AuthMethod::Kubeconfig {
-            path: None,
-            context: "default".to_string(),
+        profile.auth = AuthMethod::ApiToken {
+            username: None,
+            secret_key: anvil_core::SecretKey::for_profile(profile.id),
         };
         assert!(matches!(
             build_config(&profile, &InMemorySecretStore::new()),

@@ -4,10 +4,10 @@
 //! the status bar and the connection dialog comes from here. The presentation *decision* is
 //! kept in pure functions so it can be unit-tested without a window or a theme.
 
+use anvil_core::Environment;
 use gpui_kit::component::tag::{Tag, TagVariant};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::{App, Hsla, ParentElement as _};
-use kestrel_core::Environment;
 
 /// Environments in the fixed order used by the sidebar.
 pub const GROUP_ORDER: [Environment; 3] = [Environment::Prod, Environment::Test, Environment::Dev];

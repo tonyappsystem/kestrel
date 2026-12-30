@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use kestrel_core::{ApprovalKind, Environment};
+use anvil_core::{ApprovalKind, Environment};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 

@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://usekestrel.dev/sitemap.xml
+Sitemap: https://useanvil.dev/sitemap.xml

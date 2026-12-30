@@ -1,11 +1,11 @@
 //! User, assistant, approval and error message rendering for the Copilot island.
 
+use anvil_core::{ApprovalDecision, ApprovalKind};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::text::{MarkdownExtensions, TextView, TextViewStyle};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{ApprovalDecision, ApprovalKind};
 
 use super::CopilotPanel;
 use super::model::{CopilotTurn, PendingApproval, ToolStepState, ToolStepView};

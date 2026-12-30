@@ -1,5 +1,5 @@
 name: Feature Request
-description: Suggest a new capability or improvement for Kestrel
+description: Suggest a new capability or improvement for Anvil
 title: "feat: "
 labels:
   - enhancement
@@ -21,7 +21,7 @@ body:
         - Kubernetes
         - MinIO / S3
         - Jenkins
-        - Kestrel Copilot
+        - Anvil Copilot
         - UI / UX
         - Import / export
         - Build / tooling

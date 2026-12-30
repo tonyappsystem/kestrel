@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use kestrel_core::{
+use anvil_core::{
     CoreError, CoreResult, ForeignKey, ObjectColumn, ObjectIndex, RoutineKind, RoutineRef,
     SequenceRef, TriggerInfo,
 };

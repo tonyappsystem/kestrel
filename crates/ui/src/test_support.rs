@@ -3,13 +3,13 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use async_trait::async_trait;
-use kestrel_core::provider::mpsc;
-use kestrel_core::{
+use anvil_core::provider::mpsc;
+use anvil_core::{
     AgentEvent, AgentOutcome, AgentRequest, AiAssistant, AiConfig, CancellationToken, CoreError,
     CoreResult, Environment, LogAnalysisRequest, LogAnalysisResponse, SavedCopilotConversation,
     SqlAssistRequest, SqlAssistResponse, SqlProposal, ToolCallingSupport,
 };
+use async_trait::async_trait;
 
 /// Deterministic in-memory [`AiAssistant`] for UI tests.
 pub struct TestAiAssistant {

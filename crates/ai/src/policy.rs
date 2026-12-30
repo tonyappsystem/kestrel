@@ -1,6 +1,6 @@
 //! Agent-scope resolution, read-only SQL validation, function allowlist and policy helpers.
 
-use kestrel_core::{
+use anvil_core::{
     AgentPolicy, AgentScope, Dialect, Environment, ScopedConnection, ServiceKind,
     ensure_read_only_dialect, split_batches,
 };
@@ -46,7 +46,6 @@ pub(crate) fn resolve_connection(
 pub(crate) fn dialect_for_kind(kind: ServiceKind) -> Option<Dialect> {
     match kind {
         ServiceKind::Postgres => Some(Dialect::Postgres),
-        ServiceKind::Mssql => Some(Dialect::TSql),
         _ => None,
     }
 }
@@ -925,7 +924,7 @@ const ALLOWED_FUNCTIONS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::{
+    use anvil_core::{
         AgentScope, AuthMethod, ConnectionProfile, Environment, ScopedConnection, SecretKey,
         ServiceKind,
     };

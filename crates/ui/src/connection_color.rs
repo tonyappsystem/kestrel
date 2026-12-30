@@ -4,8 +4,8 @@
 //! keeps its danger border and warnings, while its optional user-chosen color tints the
 //! explorer row, the panel toolbar and the dock tab swatch.
 
+use anvil_core::ConnectionColor;
 use gpui_kit::*;
-use kestrel_core::ConnectionColor;
 
 /// Opacity of the subtle panel/row background tint in dark mode.
 const TINT_ALPHA_DARK: f32 = 0.11;
@@ -18,7 +18,7 @@ const TOOLBAR_TINT_ALPHA_LIGHT: f32 = 0.10;
 
 /// The accent color of one connection color in the active light/dark mode.
 ///
-/// The palette is tuned to read as a clear, high-craft accent on both Kestrel's soft dark
+/// The palette is tuned to read as a clear, high-craft accent on both Anvil's soft dark
 /// background and the light theme without becoming neon.
 pub fn accent(color: ConnectionColor, is_dark: bool) -> Hsla {
     let (h, s, l) = match (color, is_dark) {
@@ -84,8 +84,8 @@ pub fn accent_bar(color: Option<ConnectionColor>, is_dark: bool) -> Option<Div> 
 
 #[cfg(test)]
 mod tests {
+    use anvil_core::ConnectionColor;
     use gpui_kit::Hsla;
-    use kestrel_core::ConnectionColor;
 
     use super::{accent, accent_bar, tint, toolbar_tint};
 

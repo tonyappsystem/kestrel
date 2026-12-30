@@ -2,9 +2,9 @@
 //!
 //! Virtual host names are arbitrary strings (`/` is the default vhost) and queue/exchange names
 //! may contain slashes, so every dynamic path segment is percent-encoded with
-//! [`kestrel_provider_http::encode_segment`] before it reaches the management API.
+//! [`anvil_provider_http::encode_segment`] before it reaches the management API.
 
-use kestrel_provider_http::encode_segment;
+use anvil_provider_http::encode_segment;
 
 /// RabbitMQ's default exchange. Publishing with an empty exchange name is routed through it.
 pub const DEFAULT_EXCHANGE: &str = "amq.default";

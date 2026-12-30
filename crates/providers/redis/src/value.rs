@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use kestrel_core::{CellValue, CoreError, CoreResult};
+use anvil_core::{CellValue, CoreError, CoreResult};
 use serde_json::Value;
 
 /// Default number of bytes read from a string key when the caller does not set a limit.
@@ -109,11 +109,11 @@ pub fn parse_cursor(cursor: Option<&str>) -> CoreResult<u64> {
         return Ok(0);
     };
     cursor.parse::<u64>().map_err(|_| {
-        kestrel_core::CoreError::Provider(format!("invalid Redis scan cursor `{cursor}`"))
+        anvil_core::CoreError::Provider(format!("invalid Redis scan cursor `{cursor}`"))
     })
 }
 
-/// Converts a `PTTL` result into whole seconds for [`kestrel_core::KvValue::ttl_secs`].
+/// Converts a `PTTL` result into whole seconds for [`anvil_core::KvValue::ttl_secs`].
 ///
 /// `-1` means "no expiration"; every other negative value is treated the same. Positive
 /// milliseconds are rounded up so a key that expires in 400 ms reports `1` instead of `0`.

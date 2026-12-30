@@ -7,6 +7,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use anvil_core::{CellValue, EditValue, Editability, TableRef, TabularResult};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::table::{Column, TableDelegate, TableSelection, TableState};
@@ -14,7 +15,6 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{CellValue, EditValue, Editability, TableRef, TabularResult};
 
 use crate::icons::Lucide;
 use crate::panels::result_copy::{cell_clipboard_text, row_clipboard_tsv};
@@ -62,7 +62,7 @@ fn table_display_name(table: &TableRef) -> String {
 }
 
 gpui_kit::actions!(
-    kestrel_result_grid,
+    anvil_result_grid,
     [
         CopyCell,
         CopyRow,
@@ -149,6 +149,24 @@ pub fn display_cell(value: &CellValue) -> CellDisplay {
             numeric: false,
         },
     }
+}
+
+/// Maximum rows rendered/held by the table view to keep UI responsive on huge results.
+const MAX_RENDER_ROWS: usize = 50_000;
+
+/// Caps oversized results to avoid freezing the UI on very large datasets.
+fn cap_result_rows(result: Arc<TabularResult>) -> Arc<TabularResult> {
+    if result.rows.len() <= MAX_RENDER_ROWS {
+        return result;
+    }
+    let rows = result.rows.iter().take(MAX_RENDER_ROWS).cloned().collect();
+    Arc::new(TabularResult {
+        columns: result.columns.clone(),
+        rows,
+        rows_affected: result.rows_affected,
+        truncated: true,
+        editability: result.editability.clone(),
+    })
 }
 
 /// Width that comfortably holds the largest row number for `row_count` rows.
@@ -268,11 +286,53 @@ pub struct ResultTableDelegate {
     query_running: bool,
     fk_links: Vec<FkLink>,
     fk_handler: Option<FkHandler>,
+    sort_col: Option<usize>,
+    sort_asc: bool,
+}
+
+fn compare_cells(a: Option<&CellValue>, b: Option<&CellValue>) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let a = a.cloned().unwrap_or(CellValue::Null);
+    let b = b.cloned().unwrap_or(CellValue::Null);
+    match (&a, &b) {
+        (CellValue::Null, CellValue::Null) => Ordering::Equal,
+        (CellValue::Null, _) => Ordering::Greater,
+        (_, CellValue::Null) => Ordering::Less,
+        (CellValue::Int(x), CellValue::Int(y)) => x.cmp(y),
+        (CellValue::Float(x), CellValue::Float(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
+        (CellValue::Bool(x), CellValue::Bool(y)) => x.cmp(y),
+        (CellValue::Text(x), CellValue::Text(y)) | (CellValue::Other(x), CellValue::Other(y)) => {
+            x.to_lowercase().cmp(&y.to_lowercase())
+        }
+        _ => a
+            .to_string()
+            .to_lowercase()
+            .cmp(&b.to_string().to_lowercase()),
+    }
 }
 
 impl ResultTableDelegate {
+    fn toggle_sort(&mut self, col: usize) {
+        if self.sort_col == Some(col) {
+            self.sort_asc = !self.sort_asc;
+        } else {
+            self.sort_col = Some(col);
+            self.sort_asc = true;
+        }
+        let mut rows = self.result.rows.clone();
+        let asc = self.sort_asc;
+        rows.sort_by(|a, b| {
+            let ord = compare_cells(a.get(col), b.get(col));
+            if asc { ord } else { ord.reverse() }
+        });
+        let mut r = (*self.result).clone();
+        r.rows = rows;
+        self.result = Arc::new(r);
+    }
+
     /// Creates a delegate for `result`.
     pub fn new(result: Arc<TabularResult>) -> Self {
+        let result = cap_result_rows(result);
         let columns = build_columns(&result);
         Self {
             result,
@@ -284,6 +344,8 @@ impl ResultTableDelegate {
             query_running: false,
             fk_links: Vec::new(),
             fk_handler: None,
+            sort_col: None,
+            sort_asc: true,
         }
     }
 
@@ -292,6 +354,7 @@ impl ResultTableDelegate {
     /// Callers must refresh the surrounding [`TableState`](gpui_kit::component::table::TableState)
     /// afterwards so it re-reads the new column layout.
     pub fn set_result(&mut self, result: Arc<TabularResult>) {
+        let result = cap_result_rows(result);
         self.columns = build_columns(&result);
         self.result = result;
         self.active_editor = None;
@@ -300,6 +363,8 @@ impl ResultTableDelegate {
         self.query_running = false;
         self.fk_links.clear();
         self.fk_handler = None;
+        self.sort_col = None;
+        self.sort_asc = true;
     }
 
     /// Foreign-key links currently attached to this result.
@@ -1290,6 +1355,10 @@ impl ResultTable {
 mod tests {
     use std::sync::Arc;
 
+    use anvil_core::{
+        CellValue, ColumnMeta, Dialect, EditColumn, EditTarget, EditValue, Editability,
+        TabularResult, ValueClass,
+    };
     use gpui_kit::Focusable as _;
     use gpui_kit::component::Sizable as _;
     use gpui_kit::component::input::{Input, InputState};
@@ -1299,10 +1368,6 @@ mod tests {
     use gpui_kit::{
         Context, ElementId, Entity, IntoElement, Render, Subscription, TestAppContext,
         VisualTestContext, Window, div, px,
-    };
-    use kestrel_core::{
-        CellValue, ColumnMeta, Dialect, EditColumn, EditTarget, EditValue, Editability,
-        TabularResult, ValueClass,
     };
 
     use super::{
@@ -1959,7 +2024,7 @@ mod tests {
             harness.read_with(vcx, |harness, cx| {
                 harness.table.edits(cx).get(0, 1).cloned()
             }),
-            Some(kestrel_core::EditValue::Text(Arc::from("Bob")))
+            Some(anvil_core::EditValue::Text(Arc::from("Bob")))
         );
         assert_eq!(
             harness.read_with(vcx, |harness, cx| harness.table.selection(cx)),

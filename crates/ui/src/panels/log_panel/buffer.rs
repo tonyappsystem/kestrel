@@ -9,11 +9,14 @@
 
 use std::collections::VecDeque;
 
-use kestrel_core::LogLine;
-use kestrel_core::log_level;
+use anvil_core::LogLine;
+use anvil_core::log_level;
 
 /// Number of lines a [`LogBuffer`] retains before dropping the oldest ones.
-pub const DEFAULT_CAPACITY: usize = 50_000;
+pub const DEFAULT_CAPACITY: usize = 10_000;
+
+/// Maximum chars kept per log message to avoid huge single-line allocations.
+const MAX_LOG_MESSAGE_CHARS: usize = 16_384;
 
 /// One buffered log line, classified once when it arrives.
 #[derive(Debug, Clone)]
@@ -98,7 +101,7 @@ impl LevelMask {
 
 /// Formats one entry the way the panel copies and exports it.
 ///
-/// The timestamp and source are bracketed prefixes in `kubectl logs --timestamps` style; the
+/// The timestamp and source are bracketed prefixes; the
 /// message itself is never rewritten.
 pub fn format_entry(entry: &LogEntry) -> String {
     let mut line = String::with_capacity(entry.message.len() + 32);
@@ -223,13 +226,18 @@ impl LogBuffer {
     /// sequence number without its entry.
     pub fn push_batch(&mut self, lines: impl IntoIterator<Item = LogLine>) {
         for line in lines {
-            let level = log_level::detect(&line.message);
+            let mut message = line.message;
+            if message.chars().count() > MAX_LOG_MESSAGE_CHARS {
+                message = message.chars().take(MAX_LOG_MESSAGE_CHARS).collect();
+                message.push_str("...[truncated]");
+            }
+            let level = log_level::detect(&message);
             let entry = LogEntry {
                 seq: self.next_seq,
                 timestamp: line.timestamp,
                 source: line.source,
-                lower: line.message.to_lowercase().into_boxed_str(),
-                message: line.message,
+                lower: message.to_lowercase().into_boxed_str(),
+                message,
                 level,
                 stderr: line.is_stderr,
             };

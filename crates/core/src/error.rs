@@ -1,10 +1,10 @@
-//! Error types shared by every Kestrel crate.
+//! Error types shared by every Anvil crate.
 
 use uuid::Uuid;
 
 use crate::profile::ServiceKind;
 
-/// Errors raised by `kestrel-core` and by provider implementations.
+/// Errors raised by `anvil-core` and by provider implementations.
 ///
 /// The type is `Send + Sync + 'static` so it can travel across task and thread boundaries
 /// (Tokio tasks, GPUI callbacks). Variants that carry context must never include secret

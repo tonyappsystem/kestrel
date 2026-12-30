@@ -1,4 +1,4 @@
-//! Core domain models, traits, and storage for Kestrel.
+//! Core domain models, traits, and storage for Anvil.
 //!
 //! This crate is the only layer shared between the GPUI front end and the infrastructure
 //! providers. It deliberately depends on no database, cloud or UI crate: the UI talks to providers
@@ -20,7 +20,7 @@ pub mod provider;
 pub mod resource;
 pub mod role_ddl;
 pub mod secrets;
-pub mod shell;
+pub mod service;
 pub mod sql_admin;
 pub mod sql_edit;
 pub mod sql_guard;
@@ -34,8 +34,8 @@ pub use agent::{
     ToolCallingSupport,
 };
 pub use ai::{
-    AI_API_KEY_SECRET, AiAssistant, AiConfig, LogAnalysisRequest, LogAnalysisResponse,
-    SqlAssistMode, SqlAssistRequest, SqlAssistResponse,
+    AI_API_KEY_SECRET, AiAssistant, AiConfig, AiProviderKind, LogAnalysisRequest,
+    LogAnalysisResponse, SqlAssistMode, SqlAssistRequest, SqlAssistResponse,
 };
 pub use diagram::{
     DiagramColumn, DiagramRelation, DiagramSchema, DiagramScope, DiagramTable, MAX_DIAGRAM_TABLES,
@@ -62,7 +62,7 @@ pub use plan::{
 };
 pub use profile::{
     AuthKind, AuthMethod, ConnectionColor, ConnectionProfile, Environment, PROFILE_SCHEMA_VERSION,
-    SecretKey, ServiceKind, TlsMode,
+    SecretKey, ServiceKind, SshAuth, SshTunnelConfig, TlsMode,
 };
 pub use provider::{
     BuildCommit, BuildDetails, BuildParameter, BuildStatus, BuildSummary, CancellationToken,
@@ -81,7 +81,10 @@ pub use role_ddl::{
     validate_role_change,
 };
 pub use secrets::{InMemorySecretStore, KeyringSecretStore, OverlaySecretStore, SecretStore};
-pub use shell::ShellContext;
+pub use service::{
+    AuthKind as ServiceAuthKind, DriverSpec, ServiceCapability, ServiceCatalog, ServiceDescriptor,
+    ServiceGroup, ServiceOrigin,
+};
 pub use sql_admin::{
     AdminObject, AdminObjectKind, AdminObjectList, ExistingPrivilege, GrantTarget,
     LinkedServerInfo, PrincipalDetails, PrincipalInfo, PrincipalPermission, Privilege,

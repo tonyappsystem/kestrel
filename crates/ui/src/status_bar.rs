@@ -183,7 +183,7 @@ impl Render for StatusBarView {
             );
         }
 
-        bar = bar.right(concat!("Kestrel v", env!("CARGO_PKG_VERSION")));
+        bar = bar.right(concat!("Anvil v", env!("CARGO_PKG_VERSION")));
 
         v_flex().id("status-bar").w_full().child(bar)
     }

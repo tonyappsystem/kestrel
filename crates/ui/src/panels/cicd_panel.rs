@@ -1,4 +1,4 @@
-//! Jenkins job browser: folders, build history, triggering and build logs.
+//! CI/CD job browser: folders, build history, triggering and build logs.
 //!
 //! The panel borrows the [`CiCdProvider`] capability of the shared session. Selecting a job lists
 //! its recent builds; asking for a build's console emits [`CiCdPanelEvent::OpenLogs`], which the
@@ -7,6 +7,10 @@
 
 use std::rc::Rc;
 
+use anvil_core::{
+    AgentFocus, BuildStatus, BuildSummary, ConnectionProfile, Environment, JobSummary, LogTarget,
+    ResourceKind, ServiceKind, StatusLevel,
+};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel as DockPanel, PanelEvent};
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
@@ -18,10 +22,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{
-    AgentFocus, BuildStatus, BuildSummary, ConnectionProfile, Environment, JobSummary, LogTarget,
-    ResourceKind, ServiceKind, StatusLevel,
-};
 use uuid::Uuid;
 
 use crate::connection_color;
@@ -57,7 +57,7 @@ pub enum CiCdPanelEvent {
     OpenLogs {
         /// Connection the build belongs to.
         connection_id: Uuid,
-        /// Build log target understood by the Jenkins provider.
+        /// Build log target understood by the provider.
         target: LogTarget,
         /// Title shown in the dock tab.
         title: String,
@@ -66,7 +66,7 @@ pub enum CiCdPanelEvent {
     SessionChanged,
 }
 
-/// A dockable Jenkins browser bound to one connection profile.
+/// A dockable CI/CD browser bound to one connection profile.
 pub struct CiCdPanel {
     profile: ConnectionProfile,
     read_only: bool,
@@ -527,16 +527,6 @@ impl CiCdPanel {
         self.connections.read(cx).status(self.profile.id)
     }
 
-    #[cfg(test)]
-    pub(crate) fn job_count(&self) -> usize {
-        self.jobs.len()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn build_count(&self) -> usize {
-        self.builds.len()
-    }
-
     fn render_toolbar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let connected = self.session_status(cx) == ConnectionStatus::Ready;
@@ -833,7 +823,7 @@ impl CiCdPanel {
                                 job: this.selected.clone().or_else(|| this.pending_focus.clone()),
                                 number: Some(failed_number),
                             },
-                            prompt: "Investigate why this Jenkins build failed. Check build details, commits, and the tail of the build log.".to_string(),
+                            prompt: "Investigate why this build failed. Check build details, commits, and the tail of the build log.".to_string(),
                         });
                     })),
             );
@@ -953,7 +943,7 @@ impl CiCdPanel {
     }
 }
 
-/// Normalizes a Jenkins folder path (`/team/` → `team`).
+/// Normalizes a folder path (`/team/` → `team`).
 fn normalize_folder(folder: &str) -> String {
     folder
         .split('/')
@@ -1253,22 +1243,19 @@ impl CiCdPanel {
 }
 
 /// Service kinds served by [`CiCdPanel`].
-pub fn is_cicd_kind(kind: ServiceKind) -> bool {
-    kind == ServiceKind::Jenkins
+pub fn is_cicd_kind(_kind: ServiceKind) -> bool {
+    false
 }
 
 #[cfg(test)]
 mod tests {
     use super::{folder_breadcrumbs, is_cicd_kind, normalize_folder, parent_folder, short_job};
-    use kestrel_core::ServiceKind;
+    use anvil_core::ServiceKind;
 
     #[test]
-    fn only_jenkins_uses_the_cicd_panel() {
-        assert!(is_cicd_kind(ServiceKind::Jenkins));
+    fn no_service_uses_the_cicd_panel() {
         for kind in ServiceKind::ALL {
-            if kind != ServiceKind::Jenkins {
-                assert!(!is_cicd_kind(kind), "{kind:?} must not use the CICD panel");
-            }
+            assert!(!is_cicd_kind(kind), "{kind:?} must not use the CICD panel");
         }
     }
 
@@ -1303,16 +1290,16 @@ mod panel_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
+    use anvil_core::{
+        AuthMethod, BuildStatus, BuildSummary, CiCdProvider, ConnectionProfile, ConnectionProvider,
+        CoreResult, Environment, JobSummary, ProviderFactory, SecretKey, SecretStore, ServiceKind,
+        TriggerOutcome,
+    };
     use async_trait::async_trait;
     use gpui_kit::component::Root;
     use gpui_kit::component::dock::BasePanel as _;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext, px};
-    use kestrel_core::{
-        AuthMethod, BuildStatus, BuildSummary, CiCdProvider, ConnectionProfile, ConnectionProvider,
-        CoreResult, Environment, JobSummary, ProviderFactory, SecretKey, SecretStore, ServiceKind,
-        TriggerOutcome,
-    };
     use uuid::Uuid;
 
     use super::{CiCdPanel, CiCdPanelEvent};
@@ -1321,7 +1308,7 @@ mod panel_tests {
     use crate::session::SavedTab;
     use crate::state::ProfilesModel;
 
-    /// Jenkins stand-in with one folder and two jobs.
+    /// CI/CD stand-in with one folder and two jobs.
     struct FakeCi {
         profile: ConnectionProfile,
         triggers: Arc<AtomicUsize>,
@@ -1334,7 +1321,7 @@ mod panel_tests {
         }
 
         fn kind(&self) -> ServiceKind {
-            ServiceKind::Jenkins
+            ServiceKind::Redis
         }
 
         fn read_only(&self) -> bool {
@@ -1429,7 +1416,7 @@ mod panel_tests {
     #[async_trait]
     impl ProviderFactory for FakeCiFactory {
         fn kind(&self) -> ServiceKind {
-            ServiceKind::Jenkins
+            ServiceKind::Redis
         }
 
         async fn connect(
@@ -1447,11 +1434,11 @@ mod panel_tests {
     fn profile() -> ConnectionProfile {
         ConnectionProfile::new(
             "ci",
-            ServiceKind::Jenkins,
+            ServiceKind::Redis,
             Environment::Dev,
             "127.0.0.1",
             AuthMethod::ApiToken {
-                username: Some("kestrel".to_string()),
+                username: Some("anvil".to_string()),
                 secret_key: SecretKey::for_profile(Uuid::new_v4()),
             },
         )
@@ -1735,7 +1722,7 @@ mod panel_tests {
         assert!(vcx.debug_bounds("cicd-investigate-build-ai").is_some());
         let expected_focus = {
             let profile_id = panel.read_with(vcx, |panel, _| panel.profile().id);
-            kestrel_core::AgentFocus::Build {
+            anvil_core::AgentFocus::Build {
                 connection: profile_id,
                 job: Some("deploy".to_string()),
                 number: Some(6),
@@ -1756,7 +1743,7 @@ mod panel_tests {
         assert_eq!(open.0, &expected_focus);
         assert_eq!(
             open.1,
-            "Investigate why this Jenkins build failed. Check build details, commits, and the tail of the build log."
+            "Investigate why this build failed. Check build details, commits, and the tail of the build log."
         );
     }
 }

@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use gpui_kit::App;
-use kestrel_core::{
+use anvil_core::{
     InMemoryProfileStore, InMemorySecretStore, ProfileService, ProviderFactory, ProviderRegistry,
     SecretStore,
 };
+use gpui_kit::App;
 
 use crate::runtime::TokioRuntime;
 use crate::state::AppServices;

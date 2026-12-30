@@ -1,9 +1,9 @@
 //! Catalog queries and T-SQL preview helpers used by the MSSQL provider.
 
-use kestrel_core::sql_guard::Dialect;
-use kestrel_core::{TableRef, select_preview_dialect};
+use anvil_core::sql_guard::Dialect;
+use anvil_core::{TableRef, select_preview_dialect};
 
-pub use kestrel_core::sql_util::quote_tsql_ident as quote_ident;
+pub use anvil_core::sql_util::quote_tsql_ident as quote_ident;
 
 /// Lists databases that are online and accessible to the current login.
 pub const LIST_DATABASES: &str = "\
@@ -534,7 +534,7 @@ pub fn diagram_foreign_keys_sql(placeholders: &str) -> String {
     DIAGRAM_FOREIGN_KEYS_TEMPLATE.replace("{ids}", placeholders)
 }
 
-/// Maps `sys.objects.type` to the kind label Kestrel renders in the object explorer.
+/// Maps `sys.objects.type` to the kind label Anvil renders in the object explorer.
 pub fn object_kind_label(object_type: &str) -> &'static str {
     match object_type.trim() {
         "U" => "table",

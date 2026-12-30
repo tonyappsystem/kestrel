@@ -1,5 +1,5 @@
 // A flock of small birds in the hero. They fly around the demo window, never behind it, and
-// scatter once they are past the hero. The cursor is the kestrel: birds flee it and flush amber.
+// scatter once they are past the hero. The cursor is the anvil: birds flee it and flush amber.
 // Drawn as canvas paths so the edges stay sharp at any pixel density. Distances are CSS pixels.
 const MAX_COUNT = 150;
 const SIGHT = 56;

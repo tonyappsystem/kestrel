@@ -2,14 +2,14 @@
 
 use std::sync::{Arc, LazyLock};
 
-use async_trait::async_trait;
-use kestrel_core::{
+use anvil_core::{
     ConnectionProvider, CoreError, CoreResult, ExchangeInfo, PeekedMessage, PublishOutcome,
     PublishRequest, QueueDetails, QueueInfo, QueueProvider, ResourceDetail, ResourceKind,
     ResourceProvider, ResourceRef, ResourceSummary, ServiceKind, StatusLevel, ensure_writable,
 };
-use kestrel_provider_http::reqwest::{self, Method, header::HOST};
-use kestrel_provider_http::{HttpTarget, build_client, map_reqwest_error, map_status_error};
+use anvil_provider_http::reqwest::{self, Method, header::HOST};
+use anvil_provider_http::{HttpTarget, build_client, map_reqwest_error, map_status_error};
+use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -279,7 +279,7 @@ impl ResourceProvider for RabbitMqProvider {
 
 #[cfg(test)]
 mod tests {
-    use kestrel_core::{
+    use anvil_core::{
         AuthMethod, ConnectionProfile, Environment, InMemorySecretStore, ProviderFactory,
         ServiceKind,
     };
@@ -308,7 +308,7 @@ mod tests {
             "127.0.0.1",
             AuthMethod::Credentials {
                 username: "guest".to_string(),
-                secret_key: kestrel_core::SecretKey::for_profile(Uuid::new_v4()),
+                secret_key: anvil_core::SecretKey::for_profile(Uuid::new_v4()),
             },
         );
         profile.port = Some(1);
@@ -344,7 +344,10 @@ mod tests {
             ResourceProvider::root_kinds(&provider),
             &[ResourceKind::Other("VHost".to_string())]
         );
-        assert!(ResourceProvider::child_kinds(&provider, &ResourceKind::Namespace).is_empty());
+        assert!(
+            ResourceProvider::child_kinds(&provider, &ResourceKind::Other("Database".to_string()))
+                .is_empty()
+        );
     }
 
     #[tokio::test]

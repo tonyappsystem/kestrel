@@ -8,12 +8,12 @@
 use std::future::Future;
 use std::time::{Duration, Instant};
 
-use async_trait::async_trait;
-use futures_util::TryStreamExt;
-use kestrel_core::{
+use anvil_core::{
     CancellationToken, CoreError, CoreResult, DocumentAggregateRequest, DocumentFindRequest,
     DocumentPage, DocumentProvider, ensure_writable, pipeline_is_write,
 };
+use async_trait::async_trait;
+use futures_util::TryStreamExt;
 use mongodb::Client;
 use mongodb::bson::{Bson, Document, doc};
 
@@ -61,10 +61,7 @@ impl DocumentProvider for MongoDbProvider {
         catalog::list_databases(&self.client, self.profile_database.as_deref()).await
     }
 
-    async fn list_collections(
-        &self,
-        database: &str,
-    ) -> CoreResult<Vec<kestrel_core::CollectionRef>> {
+    async fn list_collections(&self, database: &str) -> CoreResult<Vec<anvil_core::CollectionRef>> {
         catalog::list_collections(&self.client, database).await
     }
 
@@ -72,7 +69,7 @@ impl DocumentProvider for MongoDbProvider {
         &self,
         database: &str,
         collection: &str,
-    ) -> CoreResult<Vec<kestrel_core::CollectionIndexInfo>> {
+    ) -> CoreResult<Vec<anvil_core::CollectionIndexInfo>> {
         catalog::list_indexes(&self.client, database, collection).await
     }
 
@@ -390,7 +387,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use kestrel_core::{
+    use anvil_core::{
         AuthMethod, ConnectionProfile, ConnectionProvider, Environment, InMemorySecretStore,
         SecretKey, SecretStore, ServiceKind,
     };

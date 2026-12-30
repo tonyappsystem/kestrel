@@ -89,8 +89,8 @@ pub struct JsonProfileStore {
 impl JsonProfileStore {
     /// Opens the default profile file inside the platform configuration directory.
     pub fn open_default() -> CoreResult<Self> {
-        let project_dirs = ProjectDirs::from("dev", "kestrel", "kestrel")
-            .ok_or(CoreError::ConfigDirUnavailable)?;
+        let project_dirs =
+            ProjectDirs::from("dev", "anvil", "anvil").ok_or(CoreError::ConfigDirUnavailable)?;
         Ok(Self::with_path(
             project_dirs.config_dir().join("profiles.json"),
         ))
@@ -136,7 +136,7 @@ impl JsonProfileStore {
                         file_version = file.version,
                         supported_version = PROFILE_SCHEMA_VERSION,
                         path = %self.path.display(),
-                        "profiles file was written by a newer Kestrel version; loading it anyway"
+                        "profiles file was written by a newer Anvil version; loading it anyway"
                     );
                 }
                 Ok(file.profiles)
@@ -538,9 +538,9 @@ mod tests {
 
         let mut profile = ConnectionProfile::new(
             "primary",
-            ServiceKind::Mssql,
+            ServiceKind::S3,
             Environment::Dev,
-            "sql.internal",
+            "https://example.test",
             AuthMethod::Credentials {
                 username: "app".to_string(),
                 secret_key: SecretKey::for_profile(Uuid::new_v4()),
@@ -552,7 +552,7 @@ mod tests {
             .unwrap();
         assert_eq!(secrets.get(&old_key).unwrap().as_deref(), Some("secret"));
 
-        profile.auth = AuthMethod::WindowsAuth;
+        profile.auth = AuthMethod::None;
         service.save(profile.clone(), None).unwrap();
 
         assert_eq!(

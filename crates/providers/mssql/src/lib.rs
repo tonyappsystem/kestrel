@@ -1,10 +1,10 @@
-//! Microsoft SQL Server `SqlProvider` for Kestrel.
+//! Microsoft SQL Server `SqlProvider` for Anvil.
 //!
 //! The crate is split into small, independently tested pieces:
 //!
-//! - [`config`] turns a [`kestrel_core::ConnectionProfile`] into a `tiberius` configuration.
-//! - [`conn`] opens the TCP/TDS connection and maps driver errors to [`kestrel_core::CoreError`].
-//! - [`decode`] maps TDS result values to [`kestrel_core::CellValue`]s without panicking.
+//! - [`config`] turns a [`anvil_core::ConnectionProfile`] into a `tiberius` configuration.
+//! - [`conn`] opens the TCP/TDS connection and maps driver errors to [`anvil_core::CoreError`].
+//! - [`decode`] maps TDS result values to [`anvil_core::CellValue`]s without panicking.
 //! - [`metadata`] holds the catalog queries and T-SQL preview helper.
 //! - [`object_info`] maps object-inspection catalog rows and formats types.
 //! - [`diagram`] maps and assembles ER diagram rows.

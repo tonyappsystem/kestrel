@@ -11,6 +11,8 @@
 
 use std::rc::Rc;
 
+use anvil_core::import::datagrip;
+use anvil_core::{ConnectionProfile, ImportReport, ImportedConnection};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::{DialogFooter, DialogId};
@@ -22,8 +24,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::import::datagrip;
-use kestrel_core::{ConnectionProfile, ImportReport, ImportedConnection};
 
 use crate::connection_color;
 use crate::dialogs::dbeaver_import_dialog::{
@@ -675,7 +675,7 @@ fn open_datagrip_import_dialog_inner(
     dialog_id
 }
 
-/// Opens the DataGrip import dialog against the current Kestrel profiles.
+/// Opens the DataGrip import dialog against the current Anvil profiles.
 pub fn open_datagrip_import_dialog(
     existing_profiles: impl AsRef<[ConnectionProfile]>,
     on_import: impl Fn(Vec<(ConnectionProfile, Option<String>)>, &mut Window, &mut App) + 'static,
@@ -714,13 +714,13 @@ mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use gpui_kit::component::Root;
-    use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{AppContext as _, ClipboardItem, TestAppContext, VisualTestContext};
-    use kestrel_core::{
+    use anvil_core::{
         AuthMethod, ConnectionColor, ConnectionProfile, Environment, ImportReport,
         ImportedConnection, SecretKey, ServiceKind, SkippedConnection,
     };
+    use gpui_kit::component::Root;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, ClipboardItem, TestAppContext, VisualTestContext};
     use uuid::Uuid;
 
     use super::{open_datagrip_import_dialog, open_datagrip_import_dialog_with_report};
@@ -775,13 +775,13 @@ mod tests {
         };
         let mut windows = profile(
             "Warehouse",
-            ServiceKind::Mssql,
+            ServiceKind::Postgres,
             Environment::Prod,
             "sql.internal",
             1433,
             Some("dw"),
         );
-        windows.auth = AuthMethod::WindowsAuth;
+        windows.auth = AuthMethod::None;
         windows.color = Some(ConnectionColor::Sky);
         let mut redis = profile(
             "Cache",
@@ -821,7 +821,7 @@ mod tests {
             skipped: vec![SkippedConnection {
                 name: "Legacy MySQL".to_string(),
                 driver: "com.mysql.cj.jdbc.Driver".to_string(),
-                reason: "Unsupported database type in Kestrel".to_string(),
+                reason: "Unsupported database type in Anvil".to_string(),
             }],
             credentials_warning: Some("DataGrip stores passwords in the OS keychain.".to_string()),
         }

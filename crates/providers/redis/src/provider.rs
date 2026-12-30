@@ -4,12 +4,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use async_trait::async_trait;
-use kestrel_core::{
+use anvil_core::{
     CellValue, ConnectionProvider, CoreError, CoreResult, KeyScanPage, KeyValueProvider,
     KvDatabase, KvTtl, KvValue, ResourceDetail, ResourceKind, ResourceProvider, ResourceRef,
     ResourceSummary, ServiceKind, StatusLevel, ensure_writable,
 };
+use async_trait::async_trait;
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use redis::{Client, FromRedisValue};
 use serde_json::Value;
@@ -606,7 +606,7 @@ fn map_redis_error(context: &str, err: redis::RedisError) -> CoreError {
 
 #[cfg(test)]
 mod tests {
-    use kestrel_core::{
+    use anvil_core::{
         AuthMethod, ConnectionProfile, Environment, InMemorySecretStore, KeyValueProvider,
         ProviderFactory, SecretKey, SecretStore, ServiceKind,
     };
@@ -667,7 +667,10 @@ mod tests {
             ResourceProvider::root_kinds(&provider),
             &[ResourceKind::Other("Database".to_string())]
         );
-        assert!(ResourceProvider::child_kinds(&provider, &ResourceKind::Namespace).is_empty());
+        assert!(
+            ResourceProvider::child_kinds(&provider, &ResourceKind::Other("Database".to_string()))
+                .is_empty()
+        );
     }
 
     #[test]

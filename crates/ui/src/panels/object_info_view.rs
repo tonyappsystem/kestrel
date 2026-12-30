@@ -6,13 +6,13 @@
 
 use std::sync::Arc;
 
+use anvil_core::{Dialect, ObjectColumn, ObjectDetails, quote_ident, quote_tsql_ident};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, Theme, h_flex, v_flex,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{Dialect, ObjectColumn, ObjectDetails, quote_ident, quote_tsql_ident};
 
 use crate::icons::Lucide;
 
@@ -777,10 +777,10 @@ mod tests {
     use std::rc::Rc;
     use std::sync::Arc;
 
+    use anvil_core::{Dialect, ForeignKey, ObjectDetails};
     use gpui_kit::component::Root;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, Entity, TestAppContext};
-    use kestrel_core::{Dialect, ForeignKey, ObjectDetails};
 
     use super::{ObjectInfoEvent, ObjectInfoView, quoted_target};
 

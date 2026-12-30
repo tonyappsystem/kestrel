@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::mem;
 use std::ops::Range;
 
-use kestrel_core::{
+use anvil_core::{
     AdminObject, AdminObjectKind, ConnectionColor, ConnectionProfile, Environment, ForeignKey,
     ObjectColumn, ObjectDetails, ObjectIndex, ResourceKind, ResourceSummary, RoutineRef,
     SequenceRef, ServiceKind, StatusLevel, TableRef, TriggerInfo,
@@ -35,6 +35,8 @@ pub enum ExplorerGrouping {
     ByEnvAndKind,
     /// Connections grouped by service kind at the root.
     ByKind,
+    /// Connections grouped by custom folder.
+    ByFolder,
 }
 
 impl ExplorerGrouping {
@@ -44,6 +46,7 @@ impl ExplorerGrouping {
             Self::ByEnvironment => "Environment",
             Self::ByEnvAndKind => "Env › Type",
             Self::ByKind => "Service Type",
+            Self::ByFolder => "Folder",
         }
     }
 
@@ -52,7 +55,8 @@ impl ExplorerGrouping {
         match self {
             Self::ByEnvironment => Self::ByEnvAndKind,
             Self::ByEnvAndKind => Self::ByKind,
-            Self::ByKind => Self::ByEnvironment,
+            Self::ByKind => Self::ByFolder,
+            Self::ByFolder => Self::ByEnvironment,
         }
     }
 }
@@ -80,6 +84,11 @@ impl NodeId {
             )),
             None => Self(format!("kind:{kind}")),
         }
+    }
+
+    /// Id of a custom folder group.
+    pub fn folder_group(name: &str) -> Self {
+        Self(format!("folder:{name}"))
     }
 
     /// Id of the root node of `connection_id`.
@@ -379,26 +388,33 @@ fn service_kind_segment(kind: ServiceKind) -> &'static str {
     match kind {
         ServiceKind::Postgres => "postgres",
         ServiceKind::Mssql => "mssql",
-        ServiceKind::Kubernetes => "kubernetes",
         ServiceKind::Redis => "redis",
         ServiceKind::RabbitMq => "rabbitmq",
-        ServiceKind::Minio => "minio",
-        ServiceKind::Jenkins => "jenkins",
+        ServiceKind::S3 => "s3",
         ServiceKind::MongoDb => "mongodb",
+        ServiceKind::Nats => "nats",
+        ServiceKind::Mqtt => "mqtt",
+        ServiceKind::Csv => "csv",
+        ServiceKind::Sqlite => "sqlite",
+        ServiceKind::Firebird => "firebird",
+        _ => kind.id(),
     }
 }
 
 /// Root resource kind exposed by a provider kind before its catalog has loaded.
 fn root_kind_for_service(kind: ServiceKind) -> ResourceKind {
     match kind {
-        ServiceKind::Kubernetes => ResourceKind::Namespace,
         ServiceKind::Redis => ResourceKind::Other("Database".to_string()),
         ServiceKind::RabbitMq => ResourceKind::Other("VHost".to_string()),
-        ServiceKind::Minio => ResourceKind::Other("Bucket".to_string()),
-        ServiceKind::Jenkins => ResourceKind::Other("Job".to_string()),
-        ServiceKind::Postgres | ServiceKind::Mssql | ServiceKind::MongoDb => {
+        ServiceKind::S3 => ResourceKind::Other("Bucket".to_string()),
+        ServiceKind::Nats | ServiceKind::Mqtt => ResourceKind::Other("Subject".to_string()),
+        ServiceKind::Sqlite | ServiceKind::Csv | ServiceKind::Firebird => {
+            ResourceKind::Other("Table".to_string())
+        }
+        ServiceKind::Postgres | ServiceKind::MongoDb | ServiceKind::Mssql => {
             ResourceKind::Other("Resource".to_string())
         }
+        _ => ResourceKind::Other("Resource".to_string()),
     }
 }
 
@@ -487,7 +503,7 @@ impl TableGroupKind {
 ///
 /// The variants mirror the SQL object hierarchy (environment, connection, database, schema,
 /// relation, column) plus two inline status rows and one escape hatch for future non-SQL
-/// providers (Kubernetes, Redis, RabbitMQ, MinIO, Jenkins).
+/// providers (Kubernetes, Redis, RabbitMQ, MinIO).
 #[derive(Debug, Clone, PartialEq)]
 pub enum NodeKind {
     /// Collapsible `PROD`/`TEST`/`DEV` header.
@@ -504,6 +520,17 @@ pub enum NodeKind {
         /// Service kind the group stands for.
         kind: ServiceKind,
         /// Number of connections in the group.
+        count: usize,
+    },
+    /// Collapsible custom folder header.
+    FolderGroup {
+        /// Folder name.
+        name: String,
+        /// Optional icon/emoji.
+        icon: Option<String>,
+        /// Optional badge label.
+        badge: Option<String>,
+        /// Number of connections in folder.
         count: usize,
     },
     /// One saved connection.
@@ -686,7 +713,7 @@ pub enum NodeKind {
     },
     /// The root resource folder of a resource-backed connection.
     ///
-    /// Kubernetes exposes `Namespaces`; Redis/RabbitMQ/MinIO/Jenkins expose `Databases`/`VHosts`/
+    /// Kubernetes exposes `Namespaces`; Redis/RabbitMQ/MinIO expose `Databases`/`VHosts`/
     /// `Buckets`/`Jobs`. Non-Namespace root items render as leaf [`NodeKind::Resource`] rows.
     NamespacesFolder {
         /// Connection the folder belongs to.
@@ -788,6 +815,7 @@ impl NodeKind {
         match self {
             Self::EnvGroup { environment, .. } => Some(env_style::display_name(*environment)),
             Self::KindGroup { kind, .. } => Some(kind.label()),
+            Self::FolderGroup { name, .. } => Some(name.as_str()),
             Self::Connection { profile, .. } => Some(&profile.name),
             Self::DatabasesFolder { .. } => Some("Databases"),
             Self::Database { name, .. } => Some(name),
@@ -840,6 +868,7 @@ impl NodeKind {
             Self::Connection { profile, .. } => Some(profile.id),
             Self::EnvGroup { .. }
             | Self::KindGroup { .. }
+            | Self::FolderGroup { .. }
             | Self::Generic { .. }
             | Self::InlineLoading { .. } => None,
             Self::DatabasesFolder { connection_id, .. }
@@ -891,6 +920,7 @@ impl NodeKind {
             }
             Self::EnvGroup { .. }
             | Self::KindGroup { .. }
+            | Self::FolderGroup { .. }
             | Self::Connection { .. }
             | Self::DatabasesFolder { .. }
             | Self::Column { .. }
@@ -1022,9 +1052,9 @@ pub fn visible_databases<'a>(
 ///
 /// The service kind covers providers that are registered but not connected yet (and demo or test
 /// providers that do not set the catalog flag); the catalog flag keeps the tree available for any
-/// future cluster provider that implements [`kestrel_core::ResourceProvider`].
-pub fn is_resource_connection(profile: &ConnectionProfile, catalog: &Catalog) -> bool {
-    profile.kind == ServiceKind::Kubernetes || catalog.supports_resources
+/// future cluster provider that implements [`anvil_core::ResourceProvider`].
+pub fn is_resource_connection(_profile: &ConnectionProfile, catalog: &Catalog) -> bool {
+    catalog.supports_resources
 }
 
 /// The namespace a Kubernetes profile opens on, when it configured one.
@@ -1343,6 +1373,25 @@ where
                     self.kind_group(None, kind, &members, 0);
                 }
             }
+            ExplorerGrouping::ByFolder => {
+                let mut names: Vec<String> = self
+                    .profiles
+                    .iter()
+                    .map(|p| p.folder.clone().unwrap_or_else(|| "Ungrouped".to_string()))
+                    .collect();
+                names.sort();
+                names.dedup();
+                for name in names {
+                    let members: Vec<&ConnectionProfile> = self
+                        .profiles
+                        .iter()
+                        .filter(|p| {
+                            p.folder.clone().unwrap_or_else(|| "Ungrouped".to_string()) == name
+                        })
+                        .collect();
+                    self.folder_group(&name, &members);
+                }
+            }
         }
         self.rows
     }
@@ -1409,6 +1458,35 @@ where
         self.finish(index, matched, descendant)
     }
 
+    fn folder_group(&mut self, name: &str, members: &[&ConnectionProfile]) -> bool {
+        let id = NodeId::folder_group(name);
+        let base_expanded = !self.collapsed_kind_groups.contains(&id);
+        let icon = members.iter().find_map(|p| p.folder_icon.clone());
+        let badge = members.iter().find_map(|p| p.folder_badge.clone());
+        let (index, matched) = self.begin(
+            id,
+            0,
+            NodeKind::FolderGroup {
+                name: name.to_string(),
+                icon,
+                badge,
+                count: members.len(),
+            },
+            !members.is_empty(),
+            base_expanded,
+            false,
+            None,
+            None,
+        );
+        let mut descendant = false;
+        if self.should_descend(base_expanded) {
+            for profile in members {
+                descendant |= self.connection(profile, 1);
+            }
+        }
+        self.finish(index, matched, descendant)
+    }
+
     fn kind_group(
         &mut self,
         environment: Option<Environment>,
@@ -1463,10 +1541,14 @@ where
             true,
             base_expanded,
             matches!(status, ConnectionStatus::Connecting),
-            profile.read_only.then(|| "RO".to_string()),
+            profile
+                .label
+                .clone()
+                .or_else(|| profile.read_only.then(|| "RO".to_string())),
             None,
         );
-        if self.grouping == ExplorerGrouping::ByKind {
+        if self.grouping == ExplorerGrouping::ByKind || self.grouping == ExplorerGrouping::ByFolder
+        {
             self.rows[index].show_environment = true;
         }
 
@@ -2976,7 +3058,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Instant;
 
-    use kestrel_core::{
+    use anvil_core::{
         AdminObject, AdminObjectKind, AdminObjectList, AuthMethod, ConnectionColor, ForeignKey,
         ObjectColumn, ObjectDetails, ObjectIndex, PrincipalInfo, ResourceKind, ResourceRef,
         ResourceSummary, RoleAttributes, RoleInfo, RoutineKind, RoutineRef, SecretKey, ServiceKind,
@@ -2993,7 +3075,7 @@ mod tests {
             environment,
             "localhost",
             AuthMethod::Credentials {
-                username: "kestrel".to_string(),
+                username: "anvil".to_string(),
                 secret_key: SecretKey::for_profile(Uuid::new_v4()),
             },
         );
@@ -4060,7 +4142,7 @@ mod tests {
 
     fn cluster_profile(namespace: Option<&str>) -> ConnectionProfile {
         let mut profile = profile("prod-cluster", Environment::Prod, namespace);
-        profile.kind = ServiceKind::Kubernetes;
+        profile.kind = ServiceKind::Postgres;
         profile
     }
 
@@ -4419,13 +4501,13 @@ mod tests {
                 items: vec!["test"],
             },
             Case {
-                service: ServiceKind::Minio,
+                service: ServiceKind::S3,
                 roots: vec![root_summary("Bucket", "photos", None, "4 objects")],
                 folder: "Buckets",
                 items: vec!["photos"],
             },
             Case {
-                service: ServiceKind::Jenkins,
+                service: ServiceKind::S3,
                 roots: vec![root_summary("Job", "deploy", Some("backend"), "success")],
                 folder: "Jobs",
                 items: vec!["deploy"],
@@ -4492,7 +4574,7 @@ mod tests {
     #[test]
     fn explorer_grouping_renders_all_three_modes_and_collapses_kind_groups() {
         let profiles = [
-            profile_of_kind("ci", Environment::Prod, ServiceKind::Jenkins),
+            profile_of_kind("web", Environment::Prod, ServiceKind::S3),
             profile_of_kind("app", Environment::Prod, ServiceKind::Postgres),
             profile_of_kind("stage", Environment::Test, ServiceKind::Postgres),
             profile_of_kind("cache", Environment::Dev, ServiceKind::Redis),
@@ -4543,7 +4625,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![
                 ("Production", 0),
-                ("Jenkins", 1),
+                ("Web Server", 1),
                 ("ci", 2),
                 ("PostgreSQL", 1),
                 ("app", 2),
@@ -4555,23 +4637,23 @@ mod tests {
                 ("cache", 2),
             ]
         );
-        let prod_jenkins = find(
+        let prod_cicd = find(
             &by_env_and_kind,
-            &NodeId::kind_group(Some(Environment::Prod), ServiceKind::Jenkins),
+            &NodeId::kind_group(Some(Environment::Prod), ServiceKind::S3),
         );
-        match &prod_jenkins.kind {
+        match &prod_cicd.kind {
             NodeKind::KindGroup {
                 environment,
                 kind,
                 count,
             } => {
                 assert_eq!(*environment, Some(Environment::Prod));
-                assert_eq!(*kind, ServiceKind::Jenkins);
+                assert_eq!(*kind, ServiceKind::S3);
                 assert_eq!(*count, 1);
             }
             kind => panic!("expected a kind group, got {kind:?}"),
         }
-        assert!(prod_jenkins.expandable && prod_jenkins.expanded);
+        assert!(prod_cicd.expandable && prod_cicd.expanded);
 
         let by_kind = flatten_grouped(
             &profiles,
@@ -4587,7 +4669,7 @@ mod tests {
                 .map(|row| (row.label().unwrap_or_default(), row.depth))
                 .collect::<Vec<_>>(),
             vec![
-                ("Jenkins", 0),
+                ("Web Server", 0),
                 ("ci", 1),
                 ("PostgreSQL", 0),
                 ("app", 1),
@@ -4634,7 +4716,7 @@ mod tests {
                 .iter()
                 .filter_map(ExplorerRow::label)
                 .collect::<Vec<_>>(),
-            vec!["Jenkins", "ci", "PostgreSQL", "Redis", "cache"]
+            vec!["PostgreSQL", "Redis", "Web Server", "cache", "web"]
         );
         assert!(
             !find(
@@ -4645,12 +4727,10 @@ mod tests {
         );
 
         // Collapsing an environment-scoped kind group hides only its own connections.
-        let collapsed_env_kind: HashSet<NodeId> = [NodeId::kind_group(
-            Some(Environment::Prod),
-            ServiceKind::Jenkins,
-        )]
-        .into_iter()
-        .collect();
+        let collapsed_env_kind: HashSet<NodeId> =
+            [NodeId::kind_group(Some(Environment::Prod), ServiceKind::S3)]
+                .into_iter()
+                .collect();
         let collapsed_env_rows = flatten_grouped(
             &profiles,
             &catalogs,
@@ -4666,7 +4746,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![
                 "Production",
-                "Jenkins",
+                "Web Server",
                 "PostgreSQL",
                 "app",
                 "Test",

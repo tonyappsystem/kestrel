@@ -1,10 +1,10 @@
-//! Redis [`KeyValueProvider`](kestrel_core::KeyValueProvider) for Kestrel.
+//! Redis [`KeyValueProvider`](anvil_core::KeyValueProvider) for Anvil.
 //!
 //! The crate is split into small, independently tested pieces:
 //!
-//! - [`config`] turns a [`kestrel_core::ConnectionProfile`] into a `redis` endpoint, including
+//! - [`config`] turns a [`anvil_core::ConnectionProfile`] into a `redis` endpoint, including
 //!   the default logical database and password-only vs. Redis 6 ACL authentication.
-//! - [`factory`] implements [`kestrel_core::ProviderFactory`] for [`kestrel_core::ServiceKind::Redis`].
+//! - [`factory`] implements [`anvil_core::ProviderFactory`] for [`anvil_core::ServiceKind::Redis`].
 //! - [`provider`] implements the connection, key/value and thin resource capabilities.
 //! - [`value`] holds I/O-free helpers such as the `INFO keyspace` parser.
 //!
@@ -25,7 +25,7 @@ pub use value::{DEFAULT_MAX_BYTES, parse_keyspace};
 mod live_tests {
     use std::sync::Arc;
 
-    use kestrel_core::{CellValue, ConnectionProvider, KvTtl, ResourceKind};
+    use anvil_core::{CellValue, ConnectionProvider, KvTtl, ResourceKind};
     use redis::ConnectionAddr;
     use uuid::Uuid;
 
@@ -33,15 +33,15 @@ mod live_tests {
 
     /// Live smoke test against a real Redis server.
     ///
-    /// Run with `KESTREL_TEST_REDIS_URL=redis://localhost:6379/0 cargo test -p kestrel-provider-redis -- --ignored`.
+    /// Run with `ANVIL_TEST_REDIS_URL=redis://localhost:6379/0 cargo test -p anvil-provider-redis -- --ignored`.
     /// Credentials may be embedded in the URL (`redis://user:password@host:port/db`). The test
     /// seeds one key per Redis type under a unique prefix, exercises the provider against them and
     /// deletes everything afterwards. Seeded keys also get a 60 second expiry so a failed run does
     /// not leave data behind.
     #[tokio::test]
-    #[ignore = "requires a live Redis server (set KESTREL_TEST_REDIS_URL)"]
+    #[ignore = "requires a live Redis server (set ANVIL_TEST_REDIS_URL)"]
     async fn live_redis_roundtrip() {
-        let Ok(url) = std::env::var("KESTREL_TEST_REDIS_URL") else {
+        let Ok(url) = std::env::var("ANVIL_TEST_REDIS_URL") else {
             return;
         };
         let url = url.trim().to_string();
@@ -49,7 +49,7 @@ mod live_tests {
             return;
         }
 
-        let client = redis::Client::open(url.as_str()).expect("valid KESTREL_TEST_REDIS_URL");
+        let client = redis::Client::open(url.as_str()).expect("valid ANVIL_TEST_REDIS_URL");
         let info = client.get_connection_info();
         let ConnectionAddr::Tcp(host, port) = info.addr() else {
             panic!("the live Redis test only supports TCP URLs");
@@ -74,7 +74,7 @@ mod live_tests {
         assert!(!databases.is_empty());
         assert!(databases.iter().any(|database| database.index == db));
 
-        let prefix = format!("kestrel:live:test:{}", Uuid::new_v4());
+        let prefix = format!("anvil:live:test:{}", Uuid::new_v4());
         let string_key = format!("{prefix}:string");
         let hash_key = format!("{prefix}:hash");
         let list_key = format!("{prefix}:list");

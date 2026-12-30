@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kestrel_core::{
+use anvil_core::{
     AgentEvent, ApprovalDecision, ApprovalKind, ApprovalPreview, CellValue, CoreError, Dialect,
     ExplainMode, ExplainRequest, QueryRequest, ScopedConnection, SqlProposal, SqlVerification,
     TableRef, TabularResult,
@@ -833,7 +833,7 @@ fn tool_core_error(err: CoreError, cancel: &CancellationToken) -> ToolError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::ensure_read_only_dialect;
+    use anvil_core::ensure_read_only_dialect;
 
     #[test]
     fn wildcard_only_search_terms_are_recognized() {

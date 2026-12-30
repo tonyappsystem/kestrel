@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use kestrel_core::{
+use anvil_core::{
     CoreError, CoreResult, DiagramColumn, DiagramRelation, DiagramSchema, DiagramTable,
     MAX_DIAGRAM_TABLES, TableId,
 };

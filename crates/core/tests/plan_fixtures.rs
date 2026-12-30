@@ -1,4 +1,4 @@
-use kestrel_core::plan::{
+use anvil_core::plan::{
     DetailKind, ExplainMode, NodeId, NodeKind, Severity, WarningKind, analyze_plan,
     parse_mssql_showplan, parse_postgres_plan, pretty_raw,
 };
@@ -95,7 +95,7 @@ fn postgres_estimated_fixture_uses_cost_percentages_and_details() {
 fn mssql_actual_fixture_covers_all_warning_kinds_and_key_lookups() {
     let plan = parse_mssql_showplan(MSSQL_ACTUAL).unwrap();
     assert_eq!(plan.mode, ExplainMode::Actual);
-    assert_eq!(plan.dialect, kestrel_core::Dialect::TSql);
+    assert_eq!(plan.dialect, anvil_core::Dialect::TSql);
     assert_eq!(plan.raw_plan, MSSQL_ACTUAL);
     assert_eq!(plan.roots.len(), 1);
 

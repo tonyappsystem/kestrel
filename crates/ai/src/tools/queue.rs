@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use kestrel_core::{ApprovalKind, CoreError, QueueDetails};
+use anvil_core::{ApprovalKind, CoreError, QueueDetails};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -203,7 +203,7 @@ pub(crate) async fn peek(
         return Err(ToolError::Failed(
             "queue_peek is blocked because this conversation is configured to never send row \
              values to the AI model (message payloads are treated as row-like values). Use \
-             queue_describe, queue_list or Kubernetes/Jenkins logs instead; logs remain allowed \
+             queue_describe, queue_list or Jenkins build logs instead; logs remain allowed \
              with best-effort secret redaction and Prod approval."
                 .to_string(),
         ));
@@ -234,7 +234,7 @@ pub(crate) async fn peek(
                     return Err(ToolError::Failed(format!(
                         "queue_peek is blocked for quorum queue `{name}`: peeking a quorum queue \
                          increments delivery counts and can dead-letter messages. Use \
-                         queue_describe, queue_list, Kubernetes logs, or SQL/Redis diagnostics \
+                         queue_describe, queue_list, CI build logs, or SQL/Redis diagnostics \
                          instead."
                     )));
                 }

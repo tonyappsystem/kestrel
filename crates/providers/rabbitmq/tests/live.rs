@@ -3,36 +3,35 @@
 //! Run with:
 //!
 //! ```text
-//! KESTREL_TEST_RABBITMQ_URL=http://127.0.0.1:15672 \
-//!   cargo test -p kestrel-provider-rabbitmq --test live -- --ignored
+//! ANVIL_TEST_RABBITMQ_URL=http://127.0.0.1:15672 \
+//!   cargo test -p anvil-provider-rabbitmq --test live -- --ignored
 //! ```
 //!
-//! `KESTREL_TEST_RABBITMQ_USER`/`KESTREL_TEST_RABBITMQ_PASSWORD` default to `guest`/`guest`.
+//! `ANVIL_TEST_RABBITMQ_USER`/`ANVIL_TEST_RABBITMQ_PASSWORD` default to `guest`/`guest`.
 
 use std::env;
 use std::sync::Arc;
 
-use kestrel_core::{
+use anvil_core::{
     AuthMethod, ConnectionProfile, Environment, InMemorySecretStore, ProviderFactory,
     PublishRequest, ResourceKind, SecretKey, SecretStore, ServiceKind,
 };
-use kestrel_provider_http::reqwest;
-use kestrel_provider_rabbitmq::RabbitMqProviderFactory;
+use anvil_provider_http::reqwest;
+use anvil_provider_rabbitmq::RabbitMqProviderFactory;
 use uuid::Uuid;
 
 #[tokio::test]
-#[ignore = "requires a live RabbitMQ management API (set KESTREL_TEST_RABBITMQ_URL)"]
+#[ignore = "requires a live RabbitMQ management API (set ANVIL_TEST_RABBITMQ_URL)"]
 async fn live_rabbitmq_roundtrip() {
-    let Ok(url) = env::var("KESTREL_TEST_RABBITMQ_URL") else {
+    let Ok(url) = env::var("ANVIL_TEST_RABBITMQ_URL") else {
         return;
     };
     let url = url.trim().trim_end_matches('/').to_string();
     if url.is_empty() {
         return;
     }
-    let username = env::var("KESTREL_TEST_RABBITMQ_USER").unwrap_or_else(|_| "guest".to_string());
-    let password =
-        env::var("KESTREL_TEST_RABBITMQ_PASSWORD").unwrap_or_else(|_| "guest".to_string());
+    let username = env::var("ANVIL_TEST_RABBITMQ_USER").unwrap_or_else(|_| "guest".to_string());
+    let password = env::var("ANVIL_TEST_RABBITMQ_PASSWORD").unwrap_or_else(|_| "guest".to_string());
 
     let profile = ConnectionProfile::new(
         "live-rabbit",
@@ -65,7 +64,7 @@ async fn live_rabbitmq_roundtrip() {
     let vhosts = queue_api.list_vhosts().await.expect("list vhosts");
     assert!(vhosts.iter().any(|vhost| vhost == "/"));
 
-    let queue_name = format!("kestrel-live-{}", Uuid::new_v4());
+    let queue_name = format!("anvil-live-{}", Uuid::new_v4());
     let queue_url = format!("{url}/api/queues/%2F/{queue_name}");
     let http = reqwest::Client::new();
     let declared = http

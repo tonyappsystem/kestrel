@@ -1,11 +1,11 @@
 [package]
-name = "kestrel-provider-mongodb"
+name = "anvil-provider-mongodb"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-kestrel-core.workspace = true
+anvil-core.workspace = true
 async-trait.workspace = true
 tokio = { workspace = true, features = ["sync", "time", "rt", "macros"] }
 serde.workspace = true

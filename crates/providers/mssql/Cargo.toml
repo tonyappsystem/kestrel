@@ -1,11 +1,11 @@
 [package]
-name = "kestrel-provider-mssql"
+name = "anvil-provider-mssql"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-kestrel-core.workspace = true
+anvil-core.workspace = true
 tokio = { workspace = true, features = ["net", "rt", "time", "sync", "macros"] }
 tokio-util = { workspace = true, features = ["compat"] }
 futures-util = { version = "0.3", default-features = false }

@@ -10,6 +10,11 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use anvil_core::{
+    AgentFocus, AuthMethod, CancellationToken, CellValue, CollectionType, ColumnMeta,
+    ConnectionProfile, CoreError, DocumentAggregateRequest, DocumentFindRequest, DocumentPage,
+    DocumentRow, Environment, ServiceKind, TabularResult, TlsMode, pipeline_is_write,
+};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel as DockPanel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -23,11 +28,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{
-    AgentFocus, AuthMethod, CancellationToken, CellValue, CollectionType, ColumnMeta,
-    ConnectionProfile, CoreError, DocumentAggregateRequest, DocumentFindRequest, DocumentPage,
-    DocumentRow, Environment, ServiceKind, TabularResult, TlsMode, pipeline_is_write,
-};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -41,7 +41,7 @@ use crate::session::{MongoTabMode, SavedTab};
 use crate::state::{ProfilesModel, StatusMessage};
 use crate::syntax::highlight_text;
 
-gpui_kit::actions!(kestrel_mongo, [RunMongoQuery, StopMongoQuery]);
+gpui_kit::actions!(anvil_mongo, [RunMongoQuery, StopMongoQuery]);
 
 /// Height of the crisp top identity row.
 const HEADER_HEIGHT: Pixels = px(40.);
@@ -2861,18 +2861,18 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    use anvil_core::{
+        AuthMethod, CellValue, CollectionIndexInfo, CollectionRef, CollectionType,
+        ConnectionProfile, ConnectionProvider, CoreError, CoreResult, DocumentAggregateRequest,
+        DocumentFindRequest, DocumentPage, DocumentProvider, DocumentRow, Environment,
+        ProviderFactory, SecretKey, SecretStore, ServiceKind,
+    };
     use async_trait::async_trait;
     use gpui_kit::component::Root;
     use gpui_kit::component::WindowExt as _;
     use gpui_kit::component::dock::BasePanel as _;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
-    use kestrel_core::{
-        AuthMethod, CellValue, CollectionIndexInfo, CollectionRef, CollectionType,
-        ConnectionProfile, ConnectionProvider, CoreError, CoreResult, DocumentAggregateRequest,
-        DocumentFindRequest, DocumentPage, DocumentProvider, DocumentRow, Environment,
-        ProviderFactory, SecretKey, SecretStore, ServiceKind,
-    };
     use uuid::Uuid;
 
     use super::{
@@ -3122,12 +3122,12 @@ mod tests {
             environment,
             "mongo.test",
             AuthMethod::Credentials {
-                username: "kestrel".to_string(),
+                username: "anvil".to_string(),
                 secret_key: SecretKey::for_profile(Uuid::new_v4()),
             },
         );
         profile.auth = AuthMethod::Credentials {
-            username: "kestrel".to_string(),
+            username: "anvil".to_string(),
             secret_key: SecretKey::for_profile(profile.id),
         };
         profile.database = Some("shop".to_string());

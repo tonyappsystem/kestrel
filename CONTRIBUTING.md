@@ -1,6 +1,6 @@
-# Contributing to Kestrel
+# Contributing to Anvil
 
-Thanks for your interest in contributing to Kestrel. This document covers the branching model, commit conventions, local development setup, and the checks required before opening a pull request.
+Thanks for your interest in contributing to Anvil. This document covers the branching model, commit conventions, local development setup, and the checks required before opening a pull request.
 
 ## Getting Started
 
@@ -10,7 +10,7 @@ Thanks for your interest in contributing to Kestrel. This document covers the br
 4. Run the demo workspace to confirm the app starts:
 
 ```sh
-cargo run -p kestrel -- --demo
+cargo run -p anvil -- --demo
 ```
 
 ## Branching Model (GitHub Flow)
@@ -72,4 +72,4 @@ Do not open public issues for security vulnerabilities. Follow the process in [S
 
 ## License
 
-By contributing to Kestrel, you agree that your contributions are dual-licensed under the [MIT License](LICENSE-MIT) and the [Apache License, Version 2.0](LICENSE-APACHE), at the project's option.
+By contributing to Anvil, you agree that your contributions are dual-licensed under the [MIT License](LICENSE-MIT) and the [Apache License, Version 2.0](LICENSE-APACHE), at the project's option.

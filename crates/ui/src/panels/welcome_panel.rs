@@ -11,17 +11,20 @@ use crate::motion::fade_slide_in;
 use crate::workspace_view::NewConnection;
 
 /// Keyboard shortcuts listed in the welcome panel.
-const KEYBOARD_SHORTCUTS: [(&str, &str); 7] = [
-    ("New connection", "Ctrl+N"),
-    ("New query console", "Ctrl+Shift+Q"),
-    ("Run query", "Ctrl+Enter"),
-    ("Cancel query", "Esc"),
-    ("Expand snippet", "Tab"),
-    ("Completions", "Ctrl+Space"),
-    ("Toggle theme", "Ctrl+Shift+T"),
-];
+fn keyboard_shortcuts() -> Vec<(&'static str, String)> {
+    let m = crate::mod_key();
+    vec![
+        ("New connection", format!("{m}+N")),
+        ("New query console", format!("{m}+Shift+Q")),
+        ("Run query", format!("{m}+Enter")),
+        ("Cancel query", "Esc".to_string()),
+        ("Expand snippet", "Tab".to_string()),
+        ("Completions", format!("{m}+Space")),
+        ("Toggle theme", format!("{m}+Shift+T")),
+    ]
+}
 
-/// First-run hero: what Kestrel is, how to start and the shortcuts worth knowing.
+/// First-run hero: what Anvil is, how to start and the shortcuts worth knowing.
 pub struct WelcomePanel {
     focus_handle: FocusHandle,
 }
@@ -52,7 +55,7 @@ impl Render for WelcomePanel {
             .child(
                 v_flex()
                     .gap_1()
-                    .child(div().text_3xl().font_semibold().child("Kestrel"))
+                    .child(div().text_3xl().font_semibold().child("Anvil"))
                     .child(
                         div()
                             .text_base()
@@ -90,7 +93,7 @@ impl Render for WelcomePanel {
             );
 
         let mut shortcuts = v_flex().gap_2();
-        for (label, keys) in KEYBOARD_SHORTCUTS {
+        for (label, keys) in keyboard_shortcuts() {
             shortcuts = shortcuts.child(
                 h_flex()
                     .justify_between()

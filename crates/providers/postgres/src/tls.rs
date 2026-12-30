@@ -1,6 +1,6 @@
 //! TLS support for the PostgreSQL provider.
 //!
-//! Kestrel always uses `rustls` with the *ring* crypto provider so Windows builds never need
+//! Anvil always uses `rustls` with the *ring* crypto provider so Windows builds never need
 //! OpenSSL or `aws-lc`. The certificate policy follows the profile's [`TlsMode`]:
 //!
 //! - [`TlsMode::Disable`] builds no connector at all; the provider falls back to `NoTls`.
@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use kestrel_core::{CoreError, CoreResult, TlsMode};
+use anvil_core::{CoreError, CoreResult, TlsMode};
 use rustls::RootCertStore;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::CryptoProvider;
@@ -79,7 +79,7 @@ fn verified_connector() -> CoreResult<MakeRustlsConnect> {
 /// Starts a rustls client configuration with the ring provider.
 fn client_builder() -> CoreResult<rustls::ConfigBuilder<ClientConfig, rustls::WantsVerifier>> {
     // `ring::default_provider` is deprecated upstream because it lacks post-quantum key exchange.
-    // Kestrel intentionally pins ring: it keeps Windows builds free of OpenSSL and aws-lc. The
+    // Anvil intentionally pins ring: it keeps Windows builds free of OpenSSL and aws-lc. The
     // provider is chosen explicitly instead of relying on rustls feature unification.
     #[allow(deprecated)]
     let provider: Arc<CryptoProvider> = Arc::new(rustls::crypto::ring::default_provider());

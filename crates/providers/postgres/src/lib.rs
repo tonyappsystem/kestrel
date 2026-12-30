@@ -1,9 +1,9 @@
-//! PostgreSQL `SqlProvider` for Kestrel.
+//! PostgreSQL `SqlProvider` for Anvil.
 //!
 //! The crate is split into small, independently tested pieces:
 //!
-//! - [`config`] turns a [`kestrel_core::ConnectionProfile`] into a `tokio-postgres` configuration.
-//! - [`decode`] maps binary result values to [`kestrel_core::CellValue`]s without panicking.
+//! - [`config`] turns a [`anvil_core::ConnectionProfile`] into a `tokio-postgres` configuration.
+//! - [`decode`] maps binary result values to [`anvil_core::CellValue`]s without panicking.
 //! - [`numeric`] decodes the binary `NUMERIC` representation with full precision.
 //! - [`metadata`] holds the catalog queries used by the table browser.
 //! - [`object_info`] maps object-inspection catalog rows.

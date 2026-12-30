@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use anvil_core::{AiAssistant, AiConfig, CancellationToken, ToolCallingSupport};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::{DialogClose, DialogFooter, DialogId};
@@ -19,7 +20,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{AiAssistant, AiConfig, CancellationToken, ToolCallingSupport};
 
 use crate::runtime;
 use crate::state::AppServices;
@@ -27,12 +27,16 @@ use crate::state::AppServices;
 /// Pure form state of the AI settings dialog.
 #[derive(Clone, PartialEq, Eq)]
 pub struct AiSettingsForm {
+    /// Selected provider/backend.
+    pub provider: anvil_core::AiProviderKind,
     /// Whether AI actions are enabled.
     pub enabled: bool,
     /// OpenAI-compatible endpoint base URL.
     pub endpoint_url: String,
-    /// Model name sent to the endpoint.
+    /// Model name.
     pub model: String,
+    /// Local CLI command/binary path.
+    pub command: String,
     /// New API key typed by the user. Blank keeps the existing keyring secret.
     pub api_key: String,
     /// When true, row values must never be sent to the AI model.
@@ -44,9 +48,11 @@ pub struct AiSettingsForm {
 impl std::fmt::Debug for AiSettingsForm {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AiSettingsForm")
+            .field("provider", &self.provider)
             .field("enabled", &self.enabled)
             .field("endpoint_url", &self.endpoint_url)
             .field("model", &self.model)
+            .field("command", &self.command)
             .field("never_send_row_values", &self.never_send_row_values)
             .field("save_history", &self.save_history)
             .field("api_key", &"<redacted>")
@@ -58,9 +64,11 @@ impl AiSettingsForm {
     /// Builds a form pre-filled from the persisted config, with an empty API key field.
     pub fn from_config(config: &AiConfig) -> Self {
         Self {
+            provider: config.provider,
             enabled: config.enabled,
             endpoint_url: config.endpoint_url.clone(),
             model: config.model.clone(),
+            command: config.command.clone(),
             api_key: String::new(),
             never_send_row_values: config.never_send_row_values,
             save_history: config.save_history,
@@ -68,25 +76,44 @@ impl AiSettingsForm {
     }
 
     /// Validates the form and returns the config plus an optional new API key.
-    ///
-    /// A blank API key becomes `None`, so [`AiAssistant::update_config`] keeps the stored secret.
     pub fn build(&self) -> Result<(AiConfig, Option<String>), String> {
         let endpoint_url = self.endpoint_url.trim().trim_end_matches('/').to_string();
-        if endpoint_url.is_empty() {
-            return Err("Endpoint URL is required.".to_string());
-        }
-        if !(endpoint_url.starts_with("http://") || endpoint_url.starts_with("https://")) {
-            return Err("Endpoint URL must start with http:// or https://.".to_string());
-        }
         let model = self.model.trim().to_string();
-        if model.is_empty() {
-            return Err("Model name is required.".to_string());
-        }
+        let command = self.command.trim().to_string();
         let api_key = self.api_key.trim();
+
+        match self.provider {
+            anvil_core::AiProviderKind::OpenAiCompatible => {
+                if endpoint_url.is_empty() {
+                    return Err("Endpoint URL is required.".to_string());
+                }
+                if !(endpoint_url.starts_with("http://") || endpoint_url.starts_with("https://")) {
+                    return Err("Endpoint URL must start with http:// or https://.".to_string());
+                }
+                if model.is_empty() {
+                    return Err("Model name is required.".to_string());
+                }
+            }
+            anvil_core::AiProviderKind::Codex
+            | anvil_core::AiProviderKind::Claude
+            | anvil_core::AiProviderKind::Gemini => {
+                let effective = if command.is_empty() {
+                    self.provider.default_command().to_string()
+                } else {
+                    command.clone()
+                };
+                if effective.is_empty() {
+                    return Err("CLI command is required.".to_string());
+                }
+            }
+        }
+
         Ok((
             AiConfig {
+                provider: self.provider,
                 endpoint_url,
                 model,
+                command,
                 enabled: self.enabled,
                 never_send_row_values: self.never_send_row_values,
                 save_history: self.save_history,
@@ -97,16 +124,17 @@ impl AiSettingsForm {
     }
 }
 
-/// Builds the config to persist, resetting the probed tool-calling state when the target changes.
 fn build_saved_config(
     current: &AiConfig,
     form: &AiSettingsForm,
     tool_calling: ToolCallingSupport,
 ) -> Result<(AiConfig, Option<String>), String> {
     let (mut config, new_api_key) = form.build()?;
-    let endpoint_changed = current.endpoint_url.trim().trim_end_matches('/') != config.endpoint_url;
-    let model_changed = current.model.trim() != config.model;
-    config.tool_calling = if endpoint_changed || model_changed {
+    let changed = current.provider != config.provider
+        || current.endpoint_url.trim().trim_end_matches('/') != config.endpoint_url
+        || current.model.trim() != config.model
+        || current.command.trim() != config.command;
+    config.tool_calling = if changed {
         ToolCallingSupport::Unknown
     } else {
         tool_calling
@@ -120,6 +148,7 @@ pub struct AiSettingsDialogView {
     form: AiSettingsForm,
     endpoint: Entity<InputState>,
     model: Entity<InputState>,
+    command: Entity<InputState>,
     api_key: Entity<InputState>,
     tool_calling: ToolCallingSupport,
     testing_tool_calling: bool,
@@ -146,6 +175,11 @@ impl AiSettingsDialogView {
                 .placeholder("gpt-4o-mini")
                 .default_value(form.model.clone())
         });
+        let command = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("codex / claude / gemini or full path")
+                .default_value(form.command.clone())
+        });
         let api_key = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("API key (leave blank to keep existing)")
@@ -156,6 +190,7 @@ impl AiSettingsDialogView {
             form,
             endpoint,
             model,
+            command,
             api_key,
             tool_calling,
             testing_tool_calling: false,
@@ -170,6 +205,7 @@ impl AiSettingsDialogView {
     fn sync_form(&mut self, cx: &App) {
         self.form.endpoint_url = self.endpoint.read(cx).value().to_string();
         self.form.model = self.model.read(cx).value().to_string();
+        self.form.command = self.command.read(cx).value().to_string();
         self.form.api_key = self.api_key.read(cx).value().to_string();
     }
 
@@ -247,7 +283,7 @@ impl AiSettingsDialogView {
                         this.tool_calling = support;
                         this.tool_calling_error = None;
                     }
-                    Err(kestrel_core::CoreError::Cancelled) => {}
+                    Err(anvil_core::CoreError::Cancelled) => {}
                     Err(err) => {
                         this.tool_calling_error = Some(err.to_string());
                     }
@@ -276,7 +312,34 @@ fn section_label(label: &'static str, cx: &App) -> impl IntoElement {
 impl Render for AiSettingsDialogView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        v_flex()
+        let provider = self.form.provider;
+        let is_http = provider == anvil_core::AiProviderKind::OpenAiCompatible;
+
+        let provider_button = |kind: anvil_core::AiProviderKind, cx: &mut Context<Self>| {
+            let selected = provider == kind;
+            let mut btn = Button::new(format!("ai-provider-{}", kind.id()))
+                .small()
+                .label(kind.label())
+                .debug_selector(move || format!("ai-provider-{}", kind.id()));
+            btn = if selected {
+                btn.primary()
+            } else {
+                btn.outline()
+            };
+            btn.on_click(cx.listener(move |this, _, _, cx| {
+                this.form.provider = kind;
+                this.tool_calling_error = None;
+                cx.notify();
+            }))
+        };
+
+        let intro = if is_http {
+            "Connect Anvil to an OpenAI-compatible endpoint (OpenAI, Azure OpenAI, Ollama, vLLM, LiteLLM, gateway). API key is stored in system keyring."
+        } else {
+            "Use a local AI CLI binary (Codex / Claude / Gemini). Anvil runs the command locally and sends the prompt as text. No API key is stored for CLI providers."
+        };
+
+        let mut root = v_flex()
             .id("ai-settings-dialog")
             .debug_selector(|| "ai-settings-dialog".to_string())
             .gap_3()
@@ -289,10 +352,21 @@ impl Render for AiSettingsDialogView {
                     .min_w_0()
                     .text_xs()
                     .text_color(theme.muted_foreground)
+                    .child(intro),
+            )
+            .child(
+                v_flex()
+                    .gap_1()
+                    .w_full()
+                    .child(section_label("Provider", cx))
                     .child(
-                        "Connect Kestrel to any OpenAI-compatible endpoint (OpenAI, Azure OpenAI, \
-                         Ollama, vLLM, LiteLLM or a corporate gateway). The API key is stored in \
-                         the system keyring and never written to settings files.",
+                        h_flex()
+                            .gap_2()
+                            .flex_wrap()
+                            .child(provider_button(anvil_core::AiProviderKind::OpenAiCompatible, cx))
+                            .child(provider_button(anvil_core::AiProviderKind::Codex, cx))
+                            .child(provider_button(anvil_core::AiProviderKind::Claude, cx))
+                            .child(provider_button(anvil_core::AiProviderKind::Gemini, cx)),
                     ),
             )
             .child(
@@ -305,26 +379,23 @@ impl Render for AiSettingsDialogView {
                     })),
             )
             .child(
-                Checkbox::new("ai-never-send-row-values")
-                    .checked(self.form.never_send_row_values)
-                    .label("Metadata-only mode (never send row values to AI)")
-                    .on_change(cx.listener(|this, checked, _, cx| {
-                        this.form.never_send_row_values = *checked;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                div()
-                    .id("ai-never-send-row-values-help")
-                    .debug_selector(|| "ai-never-send-row-values-help".to_string())
+                v_flex()
+                    .gap_1()
                     .w_full()
-                    .min_w_0()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
                     .child(
-                        "On by default: Copilot only reads schema and other metadata. Uncheck to \
-                         let Copilot read sample rows, documents, cache values, queue messages or \
-                         object text; credentials and PII are still redacted.",
+                        Checkbox::new("ai-never-send-row-values")
+                            .checked(self.form.never_send_row_values)
+                            .label("Metadata-only mode (never send row values to AI)")
+                            .on_change(cx.listener(|this, checked, _, cx| {
+                                this.form.never_send_row_values = *checked;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child("On by default: Copilot reads schema/metadata only. Uncheck to allow sample row/document values; credentials/PII still redacted."),
                     ),
             )
             .child(
@@ -335,107 +406,122 @@ impl Render for AiSettingsDialogView {
                         this.form.save_history = *checked;
                         cx.notify();
                     })),
-            )
-            .child(
-                v_flex()
-                    .gap_1()
-                    .w_full()
-                    .min_w_0()
-                    .child(section_label("Endpoint URL", cx))
-                    .child(Input::new(&self.endpoint).w_full()),
-            )
-            .child(
-                v_flex()
-                    .gap_1()
-                    .w_full()
-                    .min_w_0()
-                    .child(section_label("Model", cx))
-                    .child(Input::new(&self.model).w_full()),
-            )
-            .child(
-                v_flex()
-                    .gap_1()
-                    .w_full()
-                    .min_w_0()
-                    .child(section_label("API Key", cx))
-                    .child(Input::new(&self.api_key).w_full().mask_toggle())
-                    .child(
-                        div()
-                            .w_full()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(
-                                "Leave blank to keep the stored key. Local endpoints such as \
-                                 Ollama or vLLM may not need a key.",
-                            ),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .gap_1()
-                    .w_full()
-                    .min_w_0()
-                    .child(section_label("Tool calling", cx))
-                    .child(
-                        h_flex()
-                            .id("ai-tool-calling-row")
-                            .debug_selector(|| "ai-tool-calling-row".to_string())
-                            .w_full()
-                            .min_w_0()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                div()
-                                    .id("ai-tool-calling-badge")
-                                    .debug_selector(|| "ai-tool-calling-badge".to_string())
-                                    .child(tool_calling_badge(self.tool_calling)),
-                            )
-                            .when(self.testing_tool_calling, |this| {
-                                this.child(Spinner::new().xsmall())
-                            })
-                            .child(div().flex_1())
-                            .child(
-                                Button::new("ai-test-tool-calling")
-                                    .outline()
-                                    .small()
-                                    .label("Test tool calling")
-                                    .loading(self.testing_tool_calling)
-                                    .disabled(self.testing_tool_calling)
-                                    .debug_selector(|| "ai-test-tool-calling".to_string())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.test_tool_calling(cx);
-                                    })),
-                            ),
-                    )
-                    .when_some(self.tool_calling_error.clone(), |this, error| {
-                        this.child(
-                            div()
-                                .id("ai-tool-calling-error")
-                                .debug_selector(|| "ai-tool-calling-error".to_string())
-                                .w_full()
-                                .min_w_0()
-                                .text_xs()
-                                .text_color(theme.danger)
-                                .child(error),
-                        )
-                    }),
-            )
-            .when_some(self.save_error.clone(), |this, error| {
-                this.child(
-                    div()
-                        .id("ai-settings-error")
-                        .debug_selector(|| "ai-settings-error".to_string())
+            );
+
+        if is_http {
+            root = root
+                .child(
+                    v_flex().gap_1().w_full().min_w_0()
+                        .child(section_label("Endpoint URL", cx))
+                        .child(Input::new(&self.endpoint).w_full()),
+                )
+                .child(
+                    v_flex().gap_1().w_full().min_w_0()
+                        .child(section_label("Model", cx))
+                        .child(Input::new(&self.model).w_full()),
+                )
+                .child(
+                    v_flex().gap_1().w_full().min_w_0()
+                        .child(section_label("API Key", cx))
+                        .child(Input::new(&self.api_key).w_full().mask_toggle())
+                        .child(div().text_xs().text_color(theme.muted_foreground).child(
+                            "Leave blank to keep the stored key. Local endpoints may not need a key.",
+                        )),
+                )
+                .child(
+                    v_flex()
+                        .gap_1()
                         .w_full()
                         .min_w_0()
-                        .p_3()
-                        .rounded(theme.radius)
-                        .bg(theme.danger.opacity(0.1))
-                        .text_sm()
-                        .text_color(theme.danger)
-                        .child(error),
+                        .child(section_label("Tool calling", cx))
+                        .child(
+                            h_flex()
+                                .id("ai-tool-calling-row")
+                                .debug_selector(|| "ai-tool-calling-row".to_string())
+                                .w_full()
+                                .min_w_0()
+                                .gap_2()
+                                .items_center()
+                                .child(
+                                    div()
+                                        .id("ai-tool-calling-badge")
+                                        .debug_selector(|| "ai-tool-calling-badge".to_string())
+                                        .child(tool_calling_badge(self.tool_calling)),
+                                )
+                                .when(self.testing_tool_calling, |this| this.child(Spinner::new().xsmall()))
+                                .child(div().flex_1())
+                                .child(
+                                    Button::new("ai-test-tool-calling")
+                                        .outline()
+                                        .small()
+                                        .label("Test tool calling")
+                                        .loading(self.testing_tool_calling)
+                                        .disabled(self.testing_tool_calling)
+                                        .debug_selector(|| "ai-test-tool-calling".to_string())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.test_tool_calling(cx);
+                                        })),
+                                ),
+                        )
+                        .when_some(self.tool_calling_error.clone(), |this, error| {
+                            this.child(
+                                div()
+                                    .id("ai-tool-calling-error")
+                                    .debug_selector(|| "ai-tool-calling-error".to_string())
+                                    .w_full()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .text_color(theme.danger)
+                                    .child(error),
+                            )
+                        }),
+                );
+        } else {
+            let placeholder = provider.default_command();
+            root = root
+                .child(
+                    v_flex().gap_1().w_full().min_w_0()
+                        .child(section_label("CLI command / binary path", cx))
+                        .child(Input::new(&self.command).w_full())
+                        .child(div().text_xs().text_color(theme.muted_foreground).child(format!(
+                            "Default: {placeholder}. You can set full path (e.g. /usr/local/bin/{placeholder})."
+                        ))),
                 )
-            })
+                .child(
+                    v_flex().gap_1().w_full().min_w_0()
+                        .child(section_label("Model (optional)", cx))
+                        .child(Input::new(&self.model).w_full())
+                        .child(div().text_xs().text_color(theme.muted_foreground).child(
+                            "Leave empty to use the CLI default model/config.",
+                        )),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .p_2()
+                        .rounded(theme.radius)
+                        .bg(theme.muted.opacity(0.35))
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child("CLI providers run locally. Tool-calling agent mode is not available; SQL/log assist uses text completion."),
+                );
+        }
+
+        root.when_some(self.save_error.clone(), |this, error| {
+            this.child(
+                div()
+                    .id("ai-settings-error")
+                    .debug_selector(|| "ai-settings-error".to_string())
+                    .w_full()
+                    .min_w_0()
+                    .p_3()
+                    .rounded(theme.radius)
+                    .bg(theme.danger.opacity(0.1))
+                    .text_sm()
+                    .text_color(theme.danger)
+                    .child(error),
+            )
+        })
     }
 }
 
@@ -499,10 +585,10 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use anvil_core::{AiAssistant as _, AiConfig, ToolCallingSupport};
     use gpui_kit::component::Root;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
-    use kestrel_core::{AiAssistant as _, AiConfig, ToolCallingSupport};
 
     use super::{AiSettingsDialogView, AiSettingsForm, build_saved_config};
     use crate::runtime::TokioRuntime;
@@ -585,9 +671,11 @@ mod tests {
     #[test]
     fn blank_api_key_is_kept_as_none() {
         let form = AiSettingsForm {
+            provider: anvil_core::AiProviderKind::OpenAiCompatible,
             enabled: true,
             endpoint_url: " https://api.openai.com/v1/ ".to_string(),
             model: " gpt-4o-mini ".to_string(),
+            command: String::new(),
             api_key: "   ".to_string(),
             never_send_row_values: false,
             save_history: true,
@@ -602,9 +690,11 @@ mod tests {
     #[test]
     fn api_key_is_trimmed_and_returned_when_typed() {
         let form = AiSettingsForm {
+            provider: anvil_core::AiProviderKind::OpenAiCompatible,
             enabled: false,
             endpoint_url: "https://gateway.internal/v1/".to_string(),
             model: "custom".to_string(),
+            command: String::new(),
             api_key: "  sk-typed  ".to_string(),
             never_send_row_values: false,
             save_history: true,
@@ -617,9 +707,11 @@ mod tests {
     #[test]
     fn debug_output_redacts_the_api_key() {
         let form = AiSettingsForm {
+            provider: anvil_core::AiProviderKind::OpenAiCompatible,
             enabled: true,
             endpoint_url: "https://api.openai.com/v1".to_string(),
             model: "gpt-4o-mini".to_string(),
+            command: String::new(),
             api_key: "sk-super-secret".to_string(),
             never_send_row_values: false,
             save_history: true,
@@ -633,9 +725,11 @@ mod tests {
     #[test]
     fn invalid_endpoint_or_model_is_rejected() {
         let base = AiSettingsForm {
+            provider: anvil_core::AiProviderKind::OpenAiCompatible,
             enabled: true,
             endpoint_url: "https://api.openai.com/v1".to_string(),
             model: "gpt-4o-mini".to_string(),
+            command: String::new(),
             api_key: String::new(),
             never_send_row_values: false,
             save_history: true,

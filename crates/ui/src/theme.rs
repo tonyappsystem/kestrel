@@ -1,6 +1,6 @@
 //! Theme selection and persistence.
 //!
-//! Kestrel ships five built-in themes and also discovers user-created themes in
+//! Anvil ships five built-in themes and also discovers user-created themes in
 //! `<config_dir>/themes/*.json`. The active theme and mode are stored in `ui_settings.json` next to
 //! `profiles.json`, inside the platform configuration directory, and written from a blocking worker
 //! so the UI never touches the filesystem while rendering.
@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::OnceLock;
 
+use anvil_core::{CoreError, CoreResult};
 use gpui_kit::component::{Theme, ThemeConfig, ThemeMode, ThemeRegistry};
 use gpui_kit::{App, Global, Window};
-use kestrel_core::{CoreError, CoreResult};
 use serde::{Deserialize, Serialize};
 
 use crate::explorer::ExplorerGrouping;
@@ -24,18 +24,18 @@ const MAX_THEME_FILES: usize = 64;
 const CUSTOM_THEME_PREFIX: &str = "custom-";
 
 /// Stable identifier for the default dark theme.
-pub const KESTREL_DARK_ID: &str = "kestrel-dark";
+pub const ANVIL_DARK_ID: &str = "anvil-dark";
 /// Stable identifier for the neutral midnight dark theme.
-pub const KESTREL_MIDNIGHT_ID: &str = "kestrel-midnight";
-/// Stable identifier for the Kestrel light theme.
-pub const KESTREL_LIGHT_ID: &str = "kestrel-light";
+pub const ANVIL_MIDNIGHT_ID: &str = "anvil-midnight";
+/// Stable identifier for the Anvil light theme.
+pub const ANVIL_LIGHT_ID: &str = "anvil-light";
 /// Stable identifier for the Tokyo Night dark theme.
 pub const TOKYO_NIGHT_ID: &str = "tokyo-night";
 /// Stable identifier for the Catppuccin Mocha dark theme.
 pub const CATPPUCCIN_MOCHA_ID: &str = "catppuccin-mocha";
 
-const KESTREL_DARK_SWATCHES: [&str; 3] = ["#0F1117", "#1B1E26", "#5E9BFF"];
-const KESTREL_LIGHT_SWATCHES: [&str; 3] = ["#E9EBF0", "#FFFFFF", "#171717"];
+const ANVIL_DARK_SWATCHES: [&str; 3] = ["#0F1117", "#1B1E26", "#5E9BFF"];
+const ANVIL_LIGHT_SWATCHES: [&str; 3] = ["#E9EBF0", "#FFFFFF", "#171717"];
 
 /// A theme available in the picker, either built in or loaded from the user's themes folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,22 +61,22 @@ struct BuiltinTheme {
 
 const BUILTIN_THEMES: [BuiltinTheme; 5] = [
     BuiltinTheme {
-        id: KESTREL_DARK_ID,
-        name: "Kestrel Dark",
+        id: ANVIL_DARK_ID,
+        name: "Anvil Dark",
         mode: ThemeMode::Dark,
-        swatches: KESTREL_DARK_SWATCHES,
+        swatches: ANVIL_DARK_SWATCHES,
     },
     BuiltinTheme {
-        id: KESTREL_MIDNIGHT_ID,
-        name: "Kestrel Midnight",
+        id: ANVIL_MIDNIGHT_ID,
+        name: "Anvil Midnight",
         mode: ThemeMode::Dark,
         swatches: ["#09090B", "#111114", "#38BDF8"],
     },
     BuiltinTheme {
-        id: KESTREL_LIGHT_ID,
-        name: "Kestrel Light",
+        id: ANVIL_LIGHT_ID,
+        name: "Anvil Light",
         mode: ThemeMode::Light,
-        swatches: KESTREL_LIGHT_SWATCHES,
+        swatches: ANVIL_LIGHT_SWATCHES,
     },
     BuiltinTheme {
         id: TOKYO_NIGHT_ID,
@@ -125,8 +125,8 @@ struct ActiveThemeState {
 impl Default for ActiveThemeState {
     fn default() -> Self {
         Self {
-            active_id: KESTREL_LIGHT_ID.to_string(),
-            last_dark_id: KESTREL_DARK_ID.to_string(),
+            active_id: ANVIL_LIGHT_ID.to_string(),
+            last_dark_id: ANVIL_DARK_ID.to_string(),
         }
     }
 }
@@ -135,12 +135,12 @@ impl Global for ActiveThemeState {}
 
 /// The user's custom themes directory: `<config_dir>/themes`.
 pub fn themes_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("dev", "kestrel", "kestrel")
+    directories::ProjectDirs::from("dev", "anvil", "anvil")
         .map(|project_dirs| project_dirs.config_dir().join("themes"))
 }
 
 fn settings_path() -> Option<PathBuf> {
-    directories::ProjectDirs::from("dev", "kestrel", "kestrel")
+    directories::ProjectDirs::from("dev", "anvil", "anvil")
         .map(|project_dirs| project_dirs.config_dir().join(SETTINGS_FILE))
 }
 
@@ -256,7 +256,7 @@ pub fn current_mode(cx: &App) -> ThemeMode {
 pub fn active_theme_id(cx: &App) -> String {
     cx.try_global::<ActiveThemeState>()
         .map(|state| state.active_id.clone())
-        .unwrap_or_else(|| KESTREL_LIGHT_ID.to_string())
+        .unwrap_or_else(|| ANVIL_LIGHT_ID.to_string())
 }
 
 fn active_state(cx: &App) -> ActiveThemeState {
@@ -268,26 +268,26 @@ fn active_state(cx: &App) -> ActiveThemeState {
 fn ensure_active_state(cx: &mut App) {
     if !cx.has_global::<ActiveThemeState>() {
         let active_id = if cx.has_global::<Theme>() && Theme::global(cx).is_dark() {
-            KESTREL_DARK_ID
+            ANVIL_DARK_ID
         } else {
-            KESTREL_LIGHT_ID
+            ANVIL_LIGHT_ID
         };
         cx.set_global(ActiveThemeState {
             active_id: active_id.to_string(),
-            last_dark_id: KESTREL_DARK_ID.to_string(),
+            last_dark_id: ANVIL_DARK_ID.to_string(),
         });
     }
 }
 
-/// The embedded Kestrel Soft Dark palette, parsed once on first use.
-fn kestrel_dark_theme() -> Rc<ThemeConfig> {
+/// The embedded Anvil Soft Dark palette, parsed once on first use.
+fn anvil_dark_theme() -> Rc<ThemeConfig> {
     static THEME: OnceLock<ThemeConfig> = OnceLock::new();
     Rc::new(
         THEME
             .get_or_init(|| {
-                let raw = include_str!("../assets/kestrel-dark.json");
+                let raw = include_str!("../assets/anvil-dark.json");
                 serde_json::from_str::<ThemeConfig>(raw)
-                    .expect("the embedded Kestrel Dark theme must be valid")
+                    .expect("the embedded Anvil Dark theme must be valid")
             })
             .clone(),
     )
@@ -307,12 +307,12 @@ fn embedded_theme(
     )
 }
 
-fn kestrel_midnight_theme() -> Rc<ThemeConfig> {
+fn anvil_midnight_theme() -> Rc<ThemeConfig> {
     static THEME: OnceLock<ThemeConfig> = OnceLock::new();
     embedded_theme(
-        include_str!("../assets/kestrel-midnight.json"),
+        include_str!("../assets/anvil-midnight.json"),
         &THEME,
-        "Kestrel Midnight",
+        "Anvil Midnight",
     )
 }
 
@@ -334,11 +334,11 @@ fn catppuccin_mocha_theme() -> Rc<ThemeConfig> {
     )
 }
 
-/// The Kestrel islands light palette, derived from the stock light theme.
+/// The Anvil islands light palette, derived from the stock light theme.
 ///
 /// Only the surface and border tokens that shape the islands shell are replaced, so the stock
 /// syntax highlighting palette stays intact.
-fn kestrel_light_theme(base: &ThemeConfig) -> Rc<ThemeConfig> {
+fn anvil_light_theme(base: &ThemeConfig) -> Rc<ThemeConfig> {
     let mut theme = base.clone();
     theme.colors.title_bar = Some("#E9EBF0".into());
     theme.colors.title_bar_border = Some("#E9EBF0".into());
@@ -354,22 +354,22 @@ fn kestrel_light_theme(base: &ThemeConfig) -> Rc<ThemeConfig> {
     Rc::new(theme)
 }
 
-fn builtin_kestrel_light_theme(cx: &App) -> Rc<ThemeConfig> {
+fn builtin_anvil_light_theme(cx: &App) -> Rc<ThemeConfig> {
     let stock = if cx.has_global::<ThemeRegistry>() {
         ThemeRegistry::global(cx).default_light_theme().clone()
     } else {
-        kestrel_dark_theme()
+        anvil_dark_theme()
     };
-    let mut config = (*kestrel_light_theme(stock.as_ref())).clone();
-    config.name = "Kestrel Light".into();
+    let mut config = (*anvil_light_theme(stock.as_ref())).clone();
+    config.name = "Anvil Light".into();
     Rc::new(config)
 }
 
 fn builtin_theme_config(id: &str, cx: &App) -> Option<Rc<ThemeConfig>> {
     match id {
-        KESTREL_DARK_ID => Some(kestrel_dark_theme()),
-        KESTREL_MIDNIGHT_ID => Some(kestrel_midnight_theme()),
-        KESTREL_LIGHT_ID => Some(builtin_kestrel_light_theme(cx)),
+        ANVIL_DARK_ID => Some(anvil_dark_theme()),
+        ANVIL_MIDNIGHT_ID => Some(anvil_midnight_theme()),
+        ANVIL_LIGHT_ID => Some(builtin_anvil_light_theme(cx)),
         TOKYO_NIGHT_ID => Some(tokyo_night_theme()),
         CATPPUCCIN_MOCHA_ID => Some(catppuccin_mocha_theme()),
         _ => None,
@@ -378,9 +378,9 @@ fn builtin_theme_config(id: &str, cx: &App) -> Option<Rc<ThemeConfig>> {
 
 fn base_config_for_mode(mode: ThemeMode, cx: &App) -> Rc<ThemeConfig> {
     if mode.is_dark() {
-        kestrel_dark_theme()
+        anvil_dark_theme()
     } else {
-        builtin_kestrel_light_theme(cx)
+        builtin_anvil_light_theme(cx)
     }
 }
 
@@ -474,9 +474,9 @@ fn swatches_for(
     colors: Option<&serde_json::Map<String, serde_json::Value>>,
 ) -> [String; 3] {
     let base = if mode.is_dark() {
-        KESTREL_DARK_SWATCHES
+        ANVIL_DARK_SWATCHES
     } else {
-        KESTREL_LIGHT_SWATCHES
+        ANVIL_LIGHT_SWATCHES
     };
     let pick = |keys: &[&str], fallback: &str| {
         colors
@@ -614,13 +614,13 @@ fn load_theme_config(id: &str, cx: &App) -> CoreResult<ThemeConfig> {
     load_custom_theme_config(&path, cx)
 }
 
-/// Installs Kestrel's built-in light and dark palettes without changing the active mode.
+/// Installs Anvil's built-in light and dark palettes without changing the active mode.
 fn install_builtin_themes(cx: &mut App) {
     if !cx.has_global::<Theme>() {
         Theme::change(ThemeMode::Light, None, cx);
     }
-    let light_theme = builtin_kestrel_light_theme(cx);
-    let dark_theme = kestrel_dark_theme();
+    let light_theme = builtin_anvil_light_theme(cx);
+    let dark_theme = anvil_dark_theme();
     let theme = Theme::global_mut(cx);
     theme.light_theme = light_theme;
     theme.dark_theme = dark_theme;
@@ -677,10 +677,10 @@ pub fn restore_theme(cx: &mut App) {
         .as_deref()
         .map(str::trim)
         .filter(|id| !id.is_empty())
-        .unwrap_or(KESTREL_DARK_ID)
+        .unwrap_or(ANVIL_DARK_ID)
         .to_string();
     cx.set_global(ActiveThemeState {
-        active_id: KESTREL_LIGHT_ID.to_string(),
+        active_id: ANVIL_LIGHT_ID.to_string(),
         last_dark_id: last_dark.clone(),
     });
     let mode = settings.theme;
@@ -694,7 +694,7 @@ pub fn restore_theme(cx: &mut App) {
             if mode.is_dark() {
                 last_dark.clone()
             } else {
-                KESTREL_LIGHT_ID.to_string()
+                ANVIL_LIGHT_ID.to_string()
             }
         });
     if apply_theme_with_persistence(&preferred, None, cx, false) {
@@ -703,27 +703,27 @@ pub fn restore_theme(cx: &mut App) {
     let fallback = if mode.is_dark() {
         last_dark.as_str()
     } else {
-        KESTREL_LIGHT_ID
+        ANVIL_LIGHT_ID
     };
     if !apply_theme_with_persistence(fallback, None, cx, false) {
-        let _ = apply_theme_with_persistence(KESTREL_DARK_ID, None, cx, false);
+        let _ = apply_theme_with_persistence(ANVIL_DARK_ID, None, cx, false);
     }
 }
 
-/// Toggles between Kestrel Light and the last active dark theme (Kestrel Dark by default).
+/// Toggles between Anvil Light and the last active dark theme (Anvil Dark by default).
 pub fn toggle_theme(window: &mut Window, cx: &mut App) {
     if current_mode(cx).is_dark() {
-        let _ = apply_theme(KESTREL_LIGHT_ID, Some(window), cx);
+        let _ = apply_theme(ANVIL_LIGHT_ID, Some(window), cx);
         return;
     }
     let state = active_state(cx);
     let last_dark = if state.last_dark_id.trim().is_empty() {
-        KESTREL_DARK_ID.to_string()
+        ANVIL_DARK_ID.to_string()
     } else {
         state.last_dark_id
     };
     if !apply_theme(&last_dark, Some(&mut *window), cx) {
-        let _ = apply_theme(KESTREL_DARK_ID, Some(window), cx);
+        let _ = apply_theme(ANVIL_DARK_ID, Some(window), cx);
     }
 }
 
@@ -1000,10 +1000,10 @@ mod tests {
     }
 
     #[test]
-    fn kestrel_dark_theme_parses_with_a_soft_background() {
-        let theme = kestrel_dark_theme();
+    fn anvil_dark_theme_parses_with_a_soft_background() {
+        let theme = anvil_dark_theme();
         assert_eq!(theme.mode, ThemeMode::Dark);
-        assert_eq!(theme.name.as_ref(), "Kestrel Dark");
+        assert_eq!(theme.name.as_ref(), "Anvil Dark");
         let background = theme
             .colors
             .background
@@ -1030,9 +1030,9 @@ mod tests {
                 .map(|entry| entry.id.as_str())
                 .collect::<Vec<_>>(),
             [
-                KESTREL_DARK_ID,
-                KESTREL_MIDNIGHT_ID,
-                KESTREL_LIGHT_ID,
+                ANVIL_DARK_ID,
+                ANVIL_MIDNIGHT_ID,
+                ANVIL_LIGHT_ID,
                 TOKYO_NIGHT_ID,
                 CATPPUCCIN_MOCHA_ID,
             ]
@@ -1043,9 +1043,9 @@ mod tests {
                 .map(|entry| entry.name.as_str())
                 .collect::<Vec<_>>(),
             [
-                "Kestrel Dark",
-                "Kestrel Midnight",
-                "Kestrel Light",
+                "Anvil Dark",
+                "Anvil Midnight",
+                "Anvil Light",
                 "Tokyo Night",
                 "Catppuccin Mocha",
             ]
@@ -1086,10 +1086,10 @@ mod tests {
                 assert!(highlight.syntax.keyword.is_some(), "{}", entry.id);
 
                 match entry.id.as_str() {
-                    KESTREL_DARK_ID => {
+                    ANVIL_DARK_ID => {
                         assert_eq!(config.colors.background.as_deref(), Some("#1B1E26"));
                     }
-                    KESTREL_MIDNIGHT_ID => {
+                    ANVIL_MIDNIGHT_ID => {
                         assert_eq!(config.colors.title_bar.as_deref(), Some("#09090B"));
                         assert_eq!(config.colors.status_bar.as_deref(), Some("#09090B"));
                         assert_eq!(config.colors.background.as_deref(), Some("#111114"));
@@ -1106,7 +1106,7 @@ mod tests {
                         assert_eq!(config.colors.ring.as_deref(), Some("#38BDF8"));
                         assert_eq!(config.colors.foreground.as_deref(), Some("#F4F4F5"));
                     }
-                    KESTREL_LIGHT_ID => {
+                    ANVIL_LIGHT_ID => {
                         assert_eq!(config.colors.title_bar.as_deref(), Some("#E9EBF0"));
                         assert_eq!(config.colors.background.as_deref(), Some("#FFFFFF"));
                     }
@@ -1155,7 +1155,7 @@ mod tests {
         cx: &mut gpui_kit::TestAppContext,
     ) {
         let dir = tempdir().expect("temp dir");
-        let full_theme = serde_json::to_value(&*kestrel_dark_theme()).expect("dark theme JSON");
+        let full_theme = serde_json::to_value(&*anvil_dark_theme()).expect("dark theme JSON");
         let mut full_theme = full_theme;
         full_theme["name"] = "Full Custom".into();
         full_theme["colors"]["background"] = "#202020".into();
@@ -1225,7 +1225,7 @@ mod tests {
             assert_eq!(partial_config.colors.sidebar.as_deref(), Some("#1B1E26"));
             assert_eq!(
                 serde_json::to_value(&partial_config.highlight).unwrap(),
-                serde_json::to_value(&kestrel_dark_theme().highlight).unwrap(),
+                serde_json::to_value(&anvil_dark_theme().highlight).unwrap(),
                 "partial custom theme inherits the dark base syntax palette"
             );
 
@@ -1237,7 +1237,7 @@ mod tests {
             assert_eq!(light_config.colors.border.as_deref(), Some("#E3E6EB"));
             assert_eq!(
                 serde_json::to_value(&light_config.highlight).unwrap(),
-                serde_json::to_value(&builtin_kestrel_light_theme(cx).highlight).unwrap(),
+                serde_json::to_value(&builtin_anvil_light_theme(cx).highlight).unwrap(),
                 "partial light theme inherits the light base syntax palette"
             );
 
@@ -1298,10 +1298,10 @@ mod tests {
         cx.update(|cx| {
             gpui_kit::init(cx);
 
-            assert!(apply_theme(KESTREL_MIDNIGHT_ID, None, cx));
-            assert_eq!(active_theme_id(cx), KESTREL_MIDNIGHT_ID);
+            assert!(apply_theme(ANVIL_MIDNIGHT_ID, None, cx));
+            assert_eq!(active_theme_id(cx), ANVIL_MIDNIGHT_ID);
             assert!(Theme::global(cx).is_dark());
-            assert_eq!(Theme::global(cx).theme_name().as_ref(), "Kestrel Midnight");
+            assert_eq!(Theme::global(cx).theme_name().as_ref(), "Anvil Midnight");
 
             assert!(apply_theme(TOKYO_NIGHT_ID, None, cx));
             assert_eq!(active_theme_id(cx), TOKYO_NIGHT_ID);
@@ -1325,8 +1325,8 @@ mod tests {
             let stock_light = gpui_kit::component::ThemeRegistry::global(cx)
                 .default_light_theme()
                 .clone();
-            let dark = kestrel_dark_theme();
-            let light = kestrel_light_theme(&stock_light);
+            let dark = anvil_dark_theme();
+            let light = anvil_light_theme(&stock_light);
 
             for (name, theme) in [("dark", &dark), ("light", &light)] {
                 let background = theme

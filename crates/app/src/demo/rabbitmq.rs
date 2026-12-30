@@ -3,13 +3,13 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use async_trait::async_trait;
-use kestrel_core::{
+use anvil_core::{
     AuthMethod, ConnectionProfile, ConnectionProvider, CoreError, CoreResult, Environment,
     ExchangeInfo, PeekedMessage, ProviderFactory, PublishOutcome, PublishRequest, QueueInfo,
     QueueProvider, ResourceDetail, ResourceKind, ResourceProvider, ResourceRef, ResourceSummary,
     SecretKey, SecretStore, ServiceKind, StatusLevel, ensure_writable,
 };
+use async_trait::async_trait;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -687,12 +687,12 @@ pub fn profile() -> ConnectionProfile {
         Environment::Dev,
         "rabbitmq.dev.internal",
         AuthMethod::Credentials {
-            username: "kestrel".to_string(),
+            username: "anvil".to_string(),
             secret_key: SecretKey::for_profile(Uuid::nil()),
         },
     );
     profile.auth = AuthMethod::Credentials {
-        username: "kestrel".to_string(),
+        username: "anvil".to_string(),
         secret_key: SecretKey::for_profile(profile.id),
     };
     profile.database = Some("/".to_string());
@@ -703,7 +703,7 @@ pub fn profile() -> ConnectionProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::{InMemorySecretStore, ProviderFactory};
+    use anvil_core::{InMemorySecretStore, ProviderFactory};
 
     async fn connect(read_only: bool) -> Arc<dyn ConnectionProvider> {
         let mut profile = profile();
@@ -793,7 +793,7 @@ mod tests {
                 "",
                 PublishRequest {
                     routing_key: "orders.created".to_string(),
-                    payload: "{\"hello\":\"kestrel\"}".to_string(),
+                    payload: "{\"hello\":\"anvil\"}".to_string(),
                     headers: vec![("trace".to_string(), "abc".to_string())],
                     content_type: Some("application/json".to_string()),
                 },
@@ -808,7 +808,7 @@ mod tests {
         assert!(
             messages
                 .iter()
-                .any(|message| message.payload.contains("kestrel"))
+                .any(|message| message.payload.contains("anvil"))
         );
         let queue = queues
             .list_queues("/")

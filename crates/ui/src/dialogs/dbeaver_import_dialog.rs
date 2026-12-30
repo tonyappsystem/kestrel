@@ -8,6 +8,10 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use anvil_core::import::dbeaver;
+use anvil_core::{
+    AuthMethod, ConnectionProfile, ImportReport, ImportedConnection, SkippedConnection,
+};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::{DialogFooter, DialogId};
@@ -19,10 +23,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::import::dbeaver;
-use kestrel_core::{
-    AuthMethod, ConnectionProfile, ImportReport, ImportedConnection, SkippedConnection,
-};
 
 use crate::env_style;
 use crate::icons::{self, Lucide};
@@ -50,7 +50,7 @@ pub struct DBeaverImportState {
     pub report: Option<ImportReport>,
     /// Indices of imported connections currently selected for import.
     pub selected: BTreeSet<usize>,
-    /// Indices of imported connections that already exist in Kestrel.
+    /// Indices of imported connections that already exist in Anvil.
     pub duplicates: BTreeSet<usize>,
     /// Indices of imported connections that cannot be saved until a username is supplied.
     pub needs_username: BTreeSet<usize>,
@@ -113,7 +113,7 @@ impl DBeaverImportState {
         self.selected.contains(&index)
     }
 
-    /// Whether the connection at `index` already exists in Kestrel.
+    /// Whether the connection at `index` already exists in Anvil.
     pub fn is_duplicate(&self, index: usize) -> bool {
         self.duplicates.contains(&index)
     }
@@ -167,7 +167,7 @@ impl DBeaverImportState {
 /// Human-readable status of how a connection authenticates.
 pub fn auth_status_text(imported: &ImportedConnection) -> &'static str {
     match &imported.profile.auth {
-        AuthMethod::WindowsAuth => "Windows Auth",
+        AuthMethod::None => "Windows Auth",
         AuthMethod::Credentials { .. } | AuthMethod::ApiToken { .. } if imported.has_password => {
             "Password"
         }
@@ -188,7 +188,7 @@ pub fn skipped_summary_text(skipped: &[SkippedConnection]) -> String {
         drivers.push("unknown");
     }
     format!(
-        "{} skipped (unsupported in Kestrel): {}",
+        "{} skipped (unsupported in Anvil): {}",
         skipped.len(),
         drivers.join(", ")
     )
@@ -763,7 +763,7 @@ fn open_dbeaver_import_dialog_inner(
     dialog_id
 }
 
-/// Opens the DBeaver import dialog against the current Kestrel profiles.
+/// Opens the DBeaver import dialog against the current Anvil profiles.
 pub fn open_dbeaver_import_dialog(
     existing_profiles: impl AsRef<[ConnectionProfile]>,
     on_import: impl Fn(Vec<(ConnectionProfile, Option<String>)>, &mut Window, &mut App) + 'static,
@@ -801,13 +801,13 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use gpui_kit::component::Root;
-    use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext};
-    use kestrel_core::{
+    use anvil_core::{
         AuthMethod, ConnectionProfile, Environment, ImportReport, ImportedConnection, SecretKey,
         ServiceKind, SkippedConnection,
     };
+    use gpui_kit::component::Root;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext};
     use uuid::Uuid;
 
     use super::{
@@ -852,13 +852,13 @@ mod tests {
     fn sample_report() -> ImportReport {
         let mut windows = profile(
             "Warehouse",
-            ServiceKind::Mssql,
+            ServiceKind::Postgres,
             Environment::Prod,
             "sql.internal",
             1433,
             Some("dw"),
         );
-        windows.auth = AuthMethod::WindowsAuth;
+        windows.auth = AuthMethod::None;
         ImportReport {
             source_label: "DBeaver workspace".to_string(),
             imported: vec![
@@ -890,12 +890,12 @@ mod tests {
                 SkippedConnection {
                     name: "MySQL".to_string(),
                     driver: "MySQL".to_string(),
-                    reason: "Unsupported database type in Kestrel".to_string(),
+                    reason: "Unsupported database type in Anvil".to_string(),
                 },
                 SkippedConnection {
                     name: "SQLite".to_string(),
                     driver: "SQLite".to_string(),
-                    reason: "Unsupported database type in Kestrel".to_string(),
+                    reason: "Unsupported database type in Anvil".to_string(),
                 },
             ],
             credentials_warning: Some("Credentials could not be decrypted.".to_string()),
@@ -940,7 +940,7 @@ mod tests {
                 imported(
                     profile(
                         "existing pg",
-                        ServiceKind::Mssql,
+                        ServiceKind::Postgres,
                         Environment::Test,
                         "different.local",
                         1433,
@@ -1124,7 +1124,7 @@ mod tests {
         assert_eq!(auth_status_text(&no_password), "No password");
         assert_eq!(
             skipped_summary_text(&report.skipped),
-            "2 skipped (unsupported in Kestrel): MySQL, SQLite"
+            "2 skipped (unsupported in Anvil): MySQL, SQLite"
         );
     }
 

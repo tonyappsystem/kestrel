@@ -13,17 +13,17 @@ type ResultTab = 'orders' | 'output';
 type MongoMode = 'find' | 'aggregate';
 type MongoDisplay = 'table' | 'json';
 type WorkbenchTheme =
-  | 'kestrel-midnight'
-  | 'kestrel-dark'
-  | 'kestrel-light'
+  | 'anvil-midnight'
+  | 'anvil-dark'
+  | 'anvil-light'
   | 'tokyo-night'
   | 'catppuccin-mocha';
 type SiteTheme = 'dark' | 'light';
 
 const WORKBENCH_THEME_LABELS: Record<WorkbenchTheme, string> = {
-  'kestrel-midnight': 'Kestrel Midnight',
-  'kestrel-dark': 'Kestrel Dark',
-  'kestrel-light': 'Kestrel Light',
+  'anvil-midnight': 'Anvil Midnight',
+  'anvil-dark': 'Anvil Dark',
+  'anvil-light': 'Anvil Light',
   'tokyo-night': 'Tokyo Night',
   'catppuccin-mocha': 'Catppuccin Mocha',
 };
@@ -95,7 +95,7 @@ const SQL_VIEWS: ReadonlySet<ViewId> = new Set(['postgres', 'mssql']);
 const state: WorkbenchState = {
   view: 'postgres',
   split: 'bottom',
-  wbTheme: 'kestrel-midnight',
+  wbTheme: 'anvil-midnight',
   wbThemeManual: false,
   copilotOpen: true,
   sidebarOpen: true,
@@ -505,17 +505,17 @@ function initWorkbenchTheme(): void {
 
   const syncWithSiteTheme = (siteTheme: SiteTheme): void => {
     if (state.wbThemeManual) return;
-    applyTheme(siteTheme === 'light' ? 'kestrel-light' : 'kestrel-midnight');
+    applyTheme(siteTheme === 'light' ? 'anvil-light' : 'anvil-midnight');
   };
 
-  window.addEventListener('kestrel:site-theme', (event) => {
+  window.addEventListener('anvil:site-theme', (event) => {
     const detail = (event as CustomEvent<{ theme?: string }>).detail;
     const theme: SiteTheme =
       detail?.theme === 'light' || detail?.theme === 'dark' ? detail.theme : readSiteTheme();
     syncWithSiteTheme(theme);
   });
 
-  applyTheme(readSiteTheme() === 'light' ? 'kestrel-light' : 'kestrel-midnight');
+  applyTheme(readSiteTheme() === 'light' ? 'anvil-light' : 'anvil-midnight');
 }
 
 function setCopilotOpen(open: boolean): void {
@@ -976,7 +976,7 @@ const DESCRIBE_API = `<span class="t-cyan t-bold">Name:</span>             payme
 <span class="t-cyan t-bold">Status:</span>           Running
 <span class="t-cyan t-bold">Containers:</span>
   api:
-    Image:          ghcr.io/kestrel-demo/payments-api:2.4.1
+    Image:          ghcr.io/anvil-demo/payments-api:2.4.1
     State:          <span class="t-amber">Waiting (CrashLoopBackOff)</span>
     Last State:     Terminated
       Reason:       <span class="t-red">OOMKilled</span>
@@ -1072,7 +1072,7 @@ function initTerminal(): void {
 <span class="t-cyan t-bold">Namespace:</span>        payments
 <span class="t-cyan t-bold">Status:</span>           Running
 <span class="t-cyan t-bold">Restarts:</span>         0
-<span class="t-cyan t-bold">Image:</span>            ghcr.io/kestrel-demo/payments-worker:2.4.1`);
+<span class="t-cyan t-bold">Image:</span>            ghcr.io/anvil-demo/payments-worker:2.4.1`);
       } else {
         appendLine(
           `<span class="t-red">Error from server (NotFound): pods "${escapeHtml(pod)}" not found</span>`,
@@ -1404,7 +1404,7 @@ function renderS3InvoicePage(invoice: S3Invoice): string {
     .join('');
   return `<div class="wb-pdf-page">
     <div class="wb-pdf-head">
-      <div class="wb-pdf-brand"><span class="wb-pdf-mark">K</span><span>Kestrel Cloud</span></div>
+      <div class="wb-pdf-brand"><span class="wb-pdf-mark">K</span><span>Anvil Cloud</span></div>
       <span class="wb-pdf-head-label">Invoice</span>
     </div>
     <div class="wb-pdf-meta">
@@ -1429,7 +1429,7 @@ function renderS3InvoicePage(invoice: S3Invoice): string {
       <div class="wb-pdf-total-row is-grand"><span>Total due</span><strong>${escapeHtml(invoice.total)}</strong></div>
     </div>
     <div class="wb-pdf-foot">
-      <span>Payment due within 14 days. Thank you for building with Kestrel.</span>
+      <span>Payment due within 14 days. Thank you for building with Anvil.</span>
       <span class="wb-pdf-paid">Paid</span>
     </div>
   </div>`;

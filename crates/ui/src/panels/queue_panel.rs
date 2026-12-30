@@ -7,6 +7,10 @@
 
 use std::rc::Rc;
 
+use anvil_core::{
+    AgentFocus, ConnectionProfile, ExchangeInfo, PeekedMessage, PublishRequest, QueueInfo,
+    ServiceKind,
+};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel as DockPanel, PanelEvent};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
@@ -20,10 +24,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{
-    AgentFocus, ConnectionProfile, ExchangeInfo, PeekedMessage, PublishRequest, QueueInfo,
-    ServiceKind,
-};
 use uuid::Uuid;
 
 use crate::connection_color;
@@ -145,7 +145,7 @@ impl QueuePanel {
         let publish_payload = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .placeholder("Message payload")
-                .default_value("{\n  \"hello\": \"kestrel\"\n}")
+                .default_value("{\n  \"hello\": \"anvil\"\n}")
                 .auto_grow(3, 10)
         });
 
@@ -604,11 +604,6 @@ impl QueuePanel {
         self.queues.iter().find(|queue| queue.name == selected)
     }
 
-    #[cfg(test)]
-    pub(crate) fn queue_len(&self) -> usize {
-        self.queues.len()
-    }
-
     fn render_toolbar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let connected = self.session_status(cx) == ConnectionStatus::Ready;
@@ -957,7 +952,7 @@ impl QueuePanel {
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.emit(QueuePanelEvent::OpenCopilot {
                             focus: this.agent_focus(),
-                            prompt: "Investigate why this queue is backing up or not being consumed. Check queue state, consumers, bindings, Kubernetes workloads/logs, and recent deploys.".to_string(),
+                            prompt: "Investigate why this queue is backing up or not being consumed. Check queue state, consumers, bindings, application logs, and recent deploys.".to_string(),
                         });
                     })),
             );
@@ -1409,7 +1404,7 @@ pub fn is_queue_kind(kind: ServiceKind) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{display_exchange, is_queue_kind, rate};
-    use kestrel_core::ServiceKind;
+    use anvil_core::ServiceKind;
 
     #[test]
     fn only_rabbitmq_uses_the_queue_panel() {
@@ -1441,16 +1436,16 @@ mod panel_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
+    use anvil_core::{
+        AuthMethod, ConnectionProfile, ConnectionProvider, CoreResult, Environment, ExchangeInfo,
+        PeekedMessage, ProviderFactory, PublishOutcome, PublishRequest, QueueInfo, QueueProvider,
+        SecretKey, SecretStore, ServiceKind,
+    };
     use async_trait::async_trait;
     use gpui_kit::component::Root;
     use gpui_kit::component::dock::BasePanel as _;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext, px};
-    use kestrel_core::{
-        AuthMethod, ConnectionProfile, ConnectionProvider, CoreResult, Environment, ExchangeInfo,
-        PeekedMessage, ProviderFactory, PublishOutcome, PublishRequest, QueueInfo, QueueProvider,
-        SecretKey, SecretStore, ServiceKind,
-    };
     use uuid::Uuid;
 
     use super::{QueuePanel, QueuePanelEvent, QueueTab};
@@ -1866,7 +1861,7 @@ mod panel_tests {
                 assert_eq!(focus, &expected_focus);
                 assert_eq!(
                     prompt,
-                    "Investigate why this queue is backing up or not being consumed. Check queue state, consumers, bindings, Kubernetes workloads/logs, and recent deploys."
+                    "Investigate why this queue is backing up or not being consumed. Check queue state, consumers, bindings, application logs, and recent deploys."
                 );
             }
             other => panic!("expected one OpenCopilot event, got {other:?}"),

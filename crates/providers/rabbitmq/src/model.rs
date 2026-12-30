@@ -1,11 +1,11 @@
-//! Deserialization of RabbitMQ management API records and their conversion into Kestrel's
+//! Deserialization of RabbitMQ management API records and their conversion into Anvil's
 //! provider-neutral queue types.
 //!
 //! The management API omits `message_stats` while a queue has never received or delivered a
 //! message, and older brokers omit individual rate blocks. Every optional field is therefore
 //! modelled with `Option`/`#[serde(default)]` rather than assumed present.
 
-use kestrel_core::{
+use anvil_core::{
     ExchangeInfo, PeekedMessage, QueueBindingInfo, QueueConsumerInfo, QueueDetails, QueueInfo,
 };
 use serde::Deserialize;

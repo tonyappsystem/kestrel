@@ -1,14 +1,14 @@
-//! Extra Lucide icons and the Kestrel brand mark embedded by Kestrel.
+//! Extra Lucide icons and the Anvil brand mark embedded by Anvil.
 //!
 //! The default [`gpui_kit::assets::Assets`] bundle only carries the icons the component library
-//! draws itself. Kestrel additionally uses database and console glyphs plus its own logo, so the
+//! draws itself. Anvil additionally uses database and console glyphs plus its own logo, so the
 //! application asset source composes this bundle over the default one.
 
 use std::borrow::Cow;
 
+use anvil_core::ServiceKind;
 use gpui_kit::prelude::*;
 use gpui_kit::{Img, Pixels, img};
-use kestrel_core::ServiceKind;
 
 gpui_kit::assets::icon_assets!(
     pub LucideIcons,
@@ -66,40 +66,46 @@ gpui_kit::assets::icon_assets!(
     ]
 );
 
-/// The custom Kestrel brand assets.
+/// The custom Anvil brand assets.
 ///
 /// The mark is a full-colour SVG, so it is drawn with [`img`](gpui_kit::img) rather than
 /// [`svg`](gpui_kit::svg): GPUI's `svg()` element renders a tinted alpha mask and would flatten
 /// the cyan and amber facets into the theme colour.
 pub mod brand {
-    /// Asset path of the scalable Kestrel mark served by [`super::KestrelIcons`].
-    pub const LOGO_PATH: &str = "icons/kestrel-logo.svg";
+    /// Asset path of the scalable Anvil mark served by [`super::AnvilIcons`].
+    pub const LOGO_PATH: &str = "icons/anvil-logo.svg";
 
-    /// Raw bytes of the Kestrel mark, shared by the asset source and tests.
-    pub const LOGO_SVG: &[u8] = include_bytes!("../assets/kestrel-logo.svg");
+    /// Raw bytes of the Anvil mark, shared by the asset source and tests.
+    pub const LOGO_SVG: &[u8] = include_bytes!("../assets/anvil-logo.svg");
 }
 
-/// Full-colour brand marks for the eight infrastructure services.
+/// Full-colour brand marks for the built-in infrastructure services.
 ///
 /// Like [`brand`], these are rasterised in colour with [`img`](gpui_kit::img), never through
 /// [`svg`](gpui_kit::svg), which would tint the artwork as a monochrome mask.
 pub mod services {
     /// Asset path of the PostgreSQL elephant.
     pub const POSTGRES_PATH: &str = "icons/services/postgres.svg";
-    /// Asset path of the Microsoft SQL Server database cylinder.
-    pub const MSSQL_PATH: &str = "icons/services/mssql.svg";
     /// Asset path of the Redis stacked layers.
     pub const REDIS_PATH: &str = "icons/services/redis.svg";
     /// Asset path of the RabbitMQ rabbit badge.
     pub const RABBITMQ_PATH: &str = "icons/services/rabbitmq.svg";
-    /// Asset path of the Kubernetes ship's wheel.
-    pub const KUBERNETES_PATH: &str = "icons/services/kubernetes.svg";
     /// Asset path of the MinIO bird mark.
     pub const MINIO_PATH: &str = "icons/services/minio.svg";
-    /// Asset path of the Jenkins butler badge.
-    pub const JENKINS_PATH: &str = "icons/services/jenkins.svg";
+    /// Asset path of the Microsoft SQL Server database cylinder.
+    pub const MSSQL_PATH: &str = "icons/services/mssql.svg";
     /// Asset path of the MongoDB green leaf.
     pub const MONGODB_PATH: &str = "icons/services/mongodb.svg";
+    /// Asset path of the SQLite feather.
+    pub const SQLITE_PATH: &str = "icons/services/sqlite.svg";
+    /// Asset path of the NATS mark.
+    pub const NATS_PATH: &str = "icons/services/nats.svg";
+    /// Asset path of the MQTT mark.
+    pub const MQTT_PATH: &str = "icons/services/mqtt.svg";
+    /// Asset path of the CSV file mark.
+    pub const CSV_PATH: &str = "icons/services/csv.svg";
+    /// Asset path of the Firebird mark.
+    pub const FIREBIRD_PATH: &str = "icons/services/firebird.svg";
 
     /// Raw bytes of the PostgreSQL mark.
     pub const POSTGRES_SVG: &[u8] = include_bytes!("../assets/services/postgres.svg");
@@ -109,34 +115,43 @@ pub mod services {
     pub const REDIS_SVG: &[u8] = include_bytes!("../assets/services/redis.svg");
     /// Raw bytes of the RabbitMQ mark.
     pub const RABBITMQ_SVG: &[u8] = include_bytes!("../assets/services/rabbitmq.svg");
-    /// Raw bytes of the Kubernetes mark.
-    pub const KUBERNETES_SVG: &[u8] = include_bytes!("../assets/services/kubernetes.svg");
     /// Raw bytes of the MinIO mark.
     pub const MINIO_SVG: &[u8] = include_bytes!("../assets/services/minio.svg");
-    /// Raw bytes of the Jenkins mark.
-    pub const JENKINS_SVG: &[u8] = include_bytes!("../assets/services/jenkins.svg");
     /// Raw bytes of the MongoDB mark.
     pub const MONGODB_SVG: &[u8] = include_bytes!("../assets/services/mongodb.svg");
+    /// Raw bytes of the SQLite mark.
+    pub const SQLITE_SVG: &[u8] = include_bytes!("../assets/services/sqlite.svg");
+    /// Raw bytes of the NATS mark.
+    pub const NATS_SVG: &[u8] = include_bytes!("../assets/services/nats.svg");
+    /// Raw bytes of the MQTT mark.
+    pub const MQTT_SVG: &[u8] = include_bytes!("../assets/services/mqtt.svg");
+    /// Raw bytes of the CSV mark.
+    pub const CSV_SVG: &[u8] = include_bytes!("../assets/services/csv.svg");
+    /// Raw bytes of the Firebird mark.
+    pub const FIREBIRD_SVG: &[u8] = include_bytes!("../assets/services/firebird.svg");
 
     /// Every service brand asset paired with its path, in [`ServiceKind::ALL`] order.
-    pub const ALL: [(&str, &[u8]); 8] = [
+    pub const ALL: [(&str, &[u8]); 11] = [
         (POSTGRES_PATH, POSTGRES_SVG),
         (MSSQL_PATH, MSSQL_SVG),
-        (KUBERNETES_PATH, KUBERNETES_SVG),
+        (MONGODB_PATH, MONGODB_SVG),
+        (SQLITE_PATH, SQLITE_SVG),
+        (FIREBIRD_PATH, FIREBIRD_SVG),
         (REDIS_PATH, REDIS_SVG),
         (RABBITMQ_PATH, RABBITMQ_SVG),
+        (NATS_PATH, NATS_SVG),
+        (MQTT_PATH, MQTT_SVG),
+        (CSV_PATH, CSV_SVG),
         (MINIO_PATH, MINIO_SVG),
-        (JENKINS_PATH, JENKINS_SVG),
-        (MONGODB_PATH, MONGODB_SVG),
     ];
 }
 
-/// Asset source for Kestrel: the extra Lucide glyphs plus the brand mark.
+/// Asset source for Anvil: the extra Lucide glyphs plus the brand mark.
 ///
 /// Compose it over the default bundle with `gpui_kit::application().with_assets(...)`.
-pub struct KestrelIcons;
+pub struct AnvilIcons;
 
-impl gpui_kit::AssetSource for KestrelIcons {
+impl gpui_kit::AssetSource for AnvilIcons {
     fn load(&self, path: &str) -> gpui_kit::Result<Option<Cow<'static, [u8]>>> {
         if path == brand::LOGO_PATH {
             return Ok(Some(Cow::Borrowed(brand::LOGO_SVG)));
@@ -170,28 +185,65 @@ pub use gpui_kit::assets::IconName as Lucide;
 ///
 /// Surfaces that can paint full-colour artwork should use [`service_brand_icon`] instead.
 pub fn service_icon(kind: ServiceKind) -> Lucide {
-    match kind {
-        ServiceKind::Postgres | ServiceKind::Mssql | ServiceKind::MongoDb => Lucide::Database,
-        ServiceKind::Kubernetes => Lucide::Server,
-        ServiceKind::Redis => Lucide::Zap,
-        ServiceKind::RabbitMq => Lucide::Network,
-        ServiceKind::Minio => Lucide::HardDrive,
-        ServiceKind::Jenkins => Lucide::Bot,
+    if kind == ServiceKind::Postgres
+        || kind == ServiceKind::Mssql
+        || kind == ServiceKind::MongoDb
+        || kind == ServiceKind::Sqlite
+        || kind == ServiceKind::Firebird
+    {
+        return Lucide::Database;
     }
+    if kind == ServiceKind::Redis {
+        return Lucide::Zap;
+    }
+    if kind == ServiceKind::RabbitMq || kind == ServiceKind::Nats || kind == ServiceKind::Mqtt {
+        return Lucide::Network;
+    }
+    if kind == ServiceKind::S3 {
+        return Lucide::HardDrive;
+    }
+    if kind == ServiceKind::Csv {
+        return Lucide::Server;
+    }
+    Lucide::Server
 }
 
-/// Asset path of the full-colour brand mark for `kind`, served by [`KestrelIcons`].
+/// Asset path of the full-colour brand mark for `kind`, served by [`AnvilIcons`].
 pub fn service_icon_path(kind: ServiceKind) -> &'static str {
-    match kind {
-        ServiceKind::Postgres => services::POSTGRES_PATH,
-        ServiceKind::Mssql => services::MSSQL_PATH,
-        ServiceKind::Redis => services::REDIS_PATH,
-        ServiceKind::RabbitMq => services::RABBITMQ_PATH,
-        ServiceKind::Kubernetes => services::KUBERNETES_PATH,
-        ServiceKind::Minio => services::MINIO_PATH,
-        ServiceKind::Jenkins => services::JENKINS_PATH,
-        ServiceKind::MongoDb => services::MONGODB_PATH,
+    if kind == ServiceKind::Postgres {
+        return services::POSTGRES_PATH;
     }
+    if kind == ServiceKind::Mssql {
+        return services::MSSQL_PATH;
+    }
+    if kind == ServiceKind::MongoDb {
+        return services::MONGODB_PATH;
+    }
+    if kind == ServiceKind::Sqlite {
+        return services::SQLITE_PATH;
+    }
+    if kind == ServiceKind::Firebird {
+        return services::FIREBIRD_PATH;
+    }
+    if kind == ServiceKind::Redis {
+        return services::REDIS_PATH;
+    }
+    if kind == ServiceKind::RabbitMq {
+        return services::RABBITMQ_PATH;
+    }
+    if kind == ServiceKind::Nats {
+        return services::NATS_PATH;
+    }
+    if kind == ServiceKind::Mqtt {
+        return services::MQTT_PATH;
+    }
+    if kind == ServiceKind::Csv {
+        return services::CSV_PATH;
+    }
+    if kind == ServiceKind::S3 {
+        return services::MINIO_PATH;
+    }
+    services::POSTGRES_PATH
 }
 
 /// Full-colour brand mark of `kind`, sized to `size` square pixels.
@@ -201,10 +253,10 @@ pub fn service_brand_icon(kind: ServiceKind, size: Pixels) -> Img {
 
 #[cfg(test)]
 mod tests {
+    use anvil_core::ServiceKind;
     use gpui_kit::AssetSource as _;
-    use kestrel_core::ServiceKind;
 
-    use super::{KestrelIcons, Lucide, service_icon_path};
+    use super::{AnvilIcons, Lucide, service_icon_path};
 
     #[test]
     fn every_used_icon_is_embedded_in_assets() {
@@ -277,14 +329,14 @@ mod tests {
 
         for icon in used {
             let path = icon.path();
-            let found = KestrelIcons
+            let found = AnvilIcons
                 .load(path.as_ref())
                 .ok()
                 .flatten()
                 .or_else(|| gpui_kit::assets::Assets.load(path.as_ref()).ok().flatten());
             assert!(
                 found.is_some(),
-                "icon `{path}` is not embedded in KestrelIcons or gpui_kit::assets::Assets"
+                "icon `{path}` is not embedded in AnvilIcons or gpui_kit::assets::Assets"
             );
         }
     }
@@ -293,10 +345,10 @@ mod tests {
     fn every_service_kind_has_a_valid_brand_svg() {
         for kind in ServiceKind::ALL {
             let path = service_icon_path(kind);
-            let bytes = KestrelIcons
+            let bytes = AnvilIcons
                 .load(path)
                 .unwrap_or_else(|error| panic!("failed to load `{path}`: {error}"))
-                .unwrap_or_else(|| panic!("`{path}` is not embedded in KestrelIcons"));
+                .unwrap_or_else(|| panic!("`{path}` is not embedded in AnvilIcons"));
             assert!(!bytes.is_empty(), "`{path}` is empty");
             let svg = std::str::from_utf8(&bytes)
                 .unwrap_or_else(|error| panic!("`{path}` is not UTF-8: {error}"));
@@ -320,7 +372,7 @@ mod tests {
 
     #[test]
     fn service_asset_listing_returns_all_service_paths() {
-        let listed: Vec<String> = KestrelIcons
+        let listed: Vec<String> = AnvilIcons
             .list("icons/services/")
             .expect("listing service assets succeeds")
             .iter()

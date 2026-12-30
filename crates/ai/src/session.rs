@@ -9,10 +9,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use kestrel_core::{
+use anvil_core::{
     CiCdProvider, ConnectionProvider, CoreError, CoreResult, DocumentProvider, KeyValueProvider,
-    LogStreamProvider, ObjectStorageProvider, ProviderRegistry, QueueProvider, ResourceProvider,
-    ScopedConnection, SecretStore, SqlProvider,
+    LogStreamProvider, ObjectStorageProvider, ProviderRegistry, QueueProvider, ScopedConnection,
+    SecretStore, SqlProvider,
 };
 use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
@@ -59,7 +59,7 @@ impl SessionCache {
     async fn connection_for(
         &self,
         key: SessionKey,
-        mut profile: kestrel_core::ConnectionProfile,
+        mut profile: anvil_core::ConnectionProfile,
     ) -> CoreResult<Arc<dyn ConnectionProvider>> {
         let slot = self.slot_for(key);
         let mut guard = slot.lock().await;
@@ -118,20 +118,6 @@ impl SessionCache {
         connection.clone().as_queue().ok_or_else(|| {
             CoreError::Provider(format!(
                 "connection `{}` does not support queue diagnostics",
-                scoped.alias
-            ))
-        })
-    }
-
-    /// Returns a cached read-only Kubernetes/generic resource provider for `scoped`.
-    pub(crate) async fn resource_for(
-        &self,
-        scoped: &ScopedConnection,
-    ) -> CoreResult<Arc<dyn ResourceProvider>> {
-        let connection = self.connection_for_shared(scoped).await?;
-        connection.clone().as_resources().ok_or_else(|| {
-            CoreError::Provider(format!(
-                "connection `{}` does not support resource browsing",
                 scoped.alias
             ))
         })

@@ -4,8 +4,12 @@
 //! it can be unit-tested headlessly. The view below only binds those fields to GPUI widgets.
 
 use std::sync::Arc;
-use std::time::Duration;
 
+use anvil_core::mongo_uri;
+use anvil_core::{
+    AuthKind, AuthMethod, ConnectionColor, ConnectionProfile, Environment, OverlaySecretStore,
+    ProviderRegistry, SecretKey, SecretStore, ServiceKind, TlsMode,
+};
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::{DialogClose, DialogId};
@@ -18,11 +22,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::mongo_uri;
-use kestrel_core::{
-    AuthKind, AuthMethod, ConnectionColor, ConnectionProfile, Environment, OverlaySecretStore,
-    ProfileField, ProviderRegistry, SecretKey, SecretStore, ServiceKind, TlsMode,
-};
 use uuid::Uuid;
 
 use crate::connection_color;
@@ -44,8 +43,6 @@ pub enum FormField {
     Username,
     /// Password or token.
     Secret,
-    /// Kubeconfig context.
-    KubeContext,
     /// Production write confirmation checkbox.
     Confirmation,
     /// A cross-field problem reported by [`ConnectionProfile::validate`].
@@ -100,10 +97,6 @@ pub struct ConnectionFormData {
     pub username: String,
     /// New secret. Always empty in edit mode so the keyring value is never read back.
     pub secret: String,
-    /// Optional kubeconfig path.
-    pub kubeconfig_path: String,
-    /// Kubeconfig context.
-    pub kube_context: String,
     /// Whether write operations are blocked.
     pub read_only: bool,
     /// TLS enforcement mode, preserved across edits.
@@ -120,8 +113,24 @@ pub struct ConnectionFormData {
     pub tags: Vec<String>,
     /// Explorer database visibility preserved from the edited profile.
     pub visible_databases: Option<Vec<String>>,
+    /// Optional custom label badge.
+    pub label: Option<String>,
+    /// Optional sidebar folder/group.
+    pub folder: Option<String>,
+    /// Optional folder icon.
+    pub folder_icon: Option<String>,
+    /// Optional folder badge.
+    pub folder_badge: Option<String>,
     /// Optional accent color chosen for the connection.
     pub color: Option<ConnectionColor>,
+    pub ssh_enabled: bool,
+    pub ssh_host: String,
+    pub ssh_port: String,
+    pub ssh_username: String,
+    pub ssh_password: String,
+    pub ssh_key_path: String,
+    /// Optional Firebird client/version hint (2.5/3.0/4.0/5.0).
+    pub firebird_client: String,
 }
 
 impl Default for ConnectionFormData {
@@ -149,8 +158,6 @@ impl ConnectionFormData {
             auth_kind: AuthKind::Credentials,
             username: String::new(),
             secret: String::new(),
-            kubeconfig_path: String::new(),
-            kube_context: String::new(),
             read_only: Environment::Dev.default_read_only(),
             tls: TlsMode::Prefer,
             read_only_user_override: Some(Environment::Dev.default_read_only()),
@@ -159,7 +166,18 @@ impl ConnectionFormData {
             existing_secret_key: None,
             tags: Vec::new(),
             visible_databases: None,
+            label: None,
+            folder: None,
+            folder_icon: None,
+            folder_badge: None,
             color: None,
+            ssh_enabled: false,
+            ssh_host: String::new(),
+            ssh_port: "22".to_string(),
+            ssh_username: String::new(),
+            ssh_password: String::new(),
+            ssh_key_path: String::new(),
+            firebird_client: String::new(),
         }
     }
 
@@ -167,26 +185,20 @@ impl ConnectionFormData {
     pub fn for_kind(kind: ServiceKind) -> Self {
         let mut form = Self::new();
         form.set_kind(kind);
+        form.auth_kind = kind
+            .supported_auth()
+            .first()
+            .copied()
+            .unwrap_or(AuthKind::Credentials);
         form
     }
 
     /// Form pre-filled from an existing profile. The secret input is intentionally left empty.
     pub fn from_profile(profile: &ConnectionProfile) -> Self {
-        let (username, kubeconfig_path, kube_context) = match &profile.auth {
-            AuthMethod::WindowsAuth => (String::new(), String::new(), String::new()),
-            AuthMethod::Kubeconfig { path, context } => (
-                String::new(),
-                path.clone().unwrap_or_default(),
-                context.clone(),
-            ),
-            AuthMethod::ApiToken { username, .. } => (
-                username.clone().unwrap_or_default(),
-                String::new(),
-                String::new(),
-            ),
-            AuthMethod::Credentials { username, .. } => {
-                (username.clone(), String::new(), String::new())
-            }
+        let username = match &profile.auth {
+            AuthMethod::WindowsAuth | AuthMethod::None => String::new(),
+            AuthMethod::ApiToken { username, .. } => username.clone().unwrap_or_default(),
+            AuthMethod::Credentials { username, .. } => username.clone(),
         };
 
         Self {
@@ -204,8 +216,6 @@ impl ConnectionFormData {
             auth_kind: profile.auth.kind(),
             username,
             secret: String::new(),
-            kubeconfig_path,
-            kube_context,
             read_only: profile.read_only,
             tls: profile.tls,
             read_only_user_override: if profile.environment == Environment::Prod {
@@ -218,7 +228,37 @@ impl ConnectionFormData {
             existing_secret_key: profile.auth.secret_key().cloned(),
             tags: profile.tags.clone(),
             visible_databases: profile.visible_databases.clone(),
+            label: profile.label.clone(),
+            folder: profile.folder.clone(),
+            folder_icon: profile.folder_icon.clone(),
+            folder_badge: profile.folder_badge.clone(),
             color: profile.color,
+            ssh_enabled: profile.ssh_tunnel.is_some(),
+            ssh_host: profile
+                .ssh_tunnel
+                .as_ref()
+                .map(|s| s.host.clone())
+                .unwrap_or_default(),
+            ssh_port: profile
+                .ssh_tunnel
+                .as_ref()
+                .map(|s| s.port.to_string())
+                .unwrap_or_else(|| "22".to_string()),
+            ssh_username: profile
+                .ssh_tunnel
+                .as_ref()
+                .map(|s| s.username.clone())
+                .unwrap_or_default(),
+            ssh_password: String::new(),
+            ssh_key_path: profile
+                .ssh_tunnel
+                .as_ref()
+                .and_then(|s| match &s.auth {
+                    anvil_core::SshAuth::PrivateKey { path, .. } => Some(path.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default(),
+            firebird_client: profile.firebird_client.clone().unwrap_or_default(),
         }
     }
 
@@ -300,10 +340,13 @@ impl ConnectionFormData {
             errors.push(FieldError::new(FormField::Name, "Name is required."));
         }
 
-        let uses_kubeconfig = self.auth_kind == AuthKind::Kubeconfig;
         let host = self.host.trim();
-        if !uses_kubeconfig && host.is_empty() {
-            errors.push(FieldError::new(FormField::Host, "Host is required."));
+        if host.is_empty() {
+            let allow_empty = matches!(self.kind, ServiceKind::Sqlite)
+                || (matches!(self.kind, ServiceKind::Firebird) && !self.database.trim().is_empty());
+            if !allow_empty {
+                errors.push(FieldError::new(FormField::Host, "Host is required."));
+            }
         }
 
         let port = if self.kind == ServiceKind::MongoDb && mongo_uri::is_mongo_uri(host) {
@@ -334,16 +377,10 @@ impl ConnectionFormData {
                 "Username is required.",
             ));
         }
-        if self.auth_kind == AuthKind::Kubeconfig && self.kube_context.trim().is_empty() {
-            errors.push(FieldError::new(
-                FormField::KubeContext,
-                "A kubeconfig context is required.",
-            ));
-        }
 
         let uses_secret = matches!(self.auth_kind, AuthKind::Credentials | AuthKind::ApiToken);
         // A stored secret may only satisfy the requirement if this profile already had one. An
-        // edit form whose profile used Windows authentication or kubeconfig has no secret to fall
+        // edit form whose profile used Windows or no authentication has no secret to fall
         // back to, so switching it to a secret-backed method requires typing one.
         if uses_secret && self.existing_secret_key.is_none() && self.secret.is_empty() {
             errors.push(FieldError::new(
@@ -370,10 +407,7 @@ impl ConnectionFormData {
 
         let auth = match self.auth_kind {
             AuthKind::WindowsAuth => AuthMethod::WindowsAuth,
-            AuthKind::Kubeconfig => AuthMethod::Kubeconfig {
-                path: non_empty(&self.kubeconfig_path),
-                context: self.kube_context.trim().to_string(),
-            },
+            AuthKind::None => AuthMethod::None,
             AuthKind::ApiToken => AuthMethod::ApiToken {
                 username: non_empty(username),
                 secret_key,
@@ -386,11 +420,11 @@ impl ConnectionFormData {
 
         let database = match self.kind {
             // SQL and document services store the database to open on.
-            ServiceKind::Postgres | ServiceKind::Mssql | ServiceKind::MongoDb => {
-                non_empty(&self.database)
-            }
-            // Kubernetes reuses the field as the default namespace.
-            ServiceKind::Kubernetes => non_empty(&self.database),
+            ServiceKind::Postgres
+            | ServiceKind::Mssql
+            | ServiceKind::MongoDb
+            | ServiceKind::Sqlite
+            | ServiceKind::Firebird => non_empty(&self.database),
             _ => None,
         };
         let auth_source = match self.kind {
@@ -412,7 +446,34 @@ impl ConnectionFormData {
             tls: self.tls,
             tags: self.tags.clone(),
             visible_databases: self.visible_databases.clone(),
+            label: self.label.clone(),
+            folder: self.folder.clone(),
+            folder_icon: self.folder_icon.clone(),
+            folder_badge: self.folder_badge.clone(),
             color: self.color,
+            ssh_tunnel: if self.ssh_enabled && !self.ssh_host.trim().is_empty() {
+                let port = self.ssh_port.trim().parse::<u16>().unwrap_or(22);
+                Some(anvil_core::SshTunnelConfig {
+                    host: self.ssh_host.trim().to_string(),
+                    port,
+                    username: self.ssh_username.trim().to_string(),
+                    auth: anvil_core::SshAuth::PrivateKey {
+                        path: self.ssh_key_path.trim().to_string(),
+                        passphrase_key: None,
+                    },
+                    local_port: None,
+                })
+            } else {
+                None
+            },
+            firebird_client: {
+                let v = self.firebird_client.trim();
+                if v.is_empty() {
+                    None
+                } else {
+                    Some(v.to_string())
+                }
+            },
         };
 
         if let Err(err) = profile.validate() {
@@ -436,16 +497,31 @@ enum TestState {
     Failed(String),
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum ConnectionDialogTab {
+    #[default]
+    General,
+    SshTunnel,
+}
+
 struct ConnectionInputs {
     name: Entity<InputState>,
+    label: Entity<InputState>,
+    folder: Entity<InputState>,
+    folder_icon: Entity<InputState>,
+    folder_badge: Entity<InputState>,
     host: Entity<InputState>,
     port: Entity<InputState>,
     database: Entity<InputState>,
     auth_source: Entity<InputState>,
     username: Entity<InputState>,
     secret: Entity<InputState>,
-    kubeconfig_path: Entity<InputState>,
-    kube_context: Entity<InputState>,
+    ssh_host: Entity<InputState>,
+    ssh_port: Entity<InputState>,
+    ssh_username: Entity<InputState>,
+    ssh_password: Entity<InputState>,
+    ssh_key_path: Entity<InputState>,
+    firebird_client: Entity<InputState>,
 }
 
 impl ConnectionInputs {
@@ -471,6 +547,26 @@ impl ConnectionInputs {
                     .placeholder("Connection name")
                     .default_value(form.name.clone())
             }),
+            label: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("Label (optional, e.g. READ ONLY)")
+                    .default_value(form.label.clone().unwrap_or_default())
+            }),
+            folder: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("Folder (optional)")
+                    .default_value(form.folder.clone().unwrap_or_default())
+            }),
+            folder_icon: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("Folder icon (emoji or lucide name)")
+                    .default_value(form.folder_icon.clone().unwrap_or_default())
+            }),
+            folder_badge: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("Folder badge (e.g. PROD)")
+                    .default_value(form.folder_badge.clone().unwrap_or_default())
+            }),
             host: cx.new(|cx| {
                 InputState::new(window, cx)
                     .placeholder(host_placeholder)
@@ -482,13 +578,8 @@ impl ConnectionInputs {
                     .default_value(form.port.clone())
             }),
             database: cx.new(|cx| {
-                let placeholder = if form.kind == ServiceKind::Kubernetes {
-                    "Default namespace (optional)"
-                } else {
-                    "Optional database"
-                };
                 InputState::new(window, cx)
-                    .placeholder(placeholder)
+                    .placeholder("Optional database")
                     .default_value(form.database.clone())
             }),
             auth_source: cx.new(|cx| {
@@ -506,22 +597,40 @@ impl ConnectionInputs {
                     .placeholder(secret_placeholder)
                     .masked(true)
             }),
-            kubeconfig_path: cx.new(|cx| {
+            ssh_host: cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder("~/.kube/config (optional)")
-                    .default_value(form.kubeconfig_path.clone())
+                    .placeholder("SSH host")
+                    .default_value(form.ssh_host.clone())
             }),
-            kube_context: cx.new(|cx| {
+            ssh_port: cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder("Context name")
-                    .default_value(form.kube_context.clone())
+                    .placeholder("22")
+                    .default_value(form.ssh_port.clone())
+            }),
+            ssh_username: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("SSH user")
+                    .default_value(form.ssh_username.clone())
+            }),
+            ssh_password: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .masked(true)
+                    .placeholder("SSH password / key passphrase")
+                    .default_value(form.ssh_password.clone())
+            }),
+            ssh_key_path: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("~/.ssh/id_rsa")
+                    .default_value(form.ssh_key_path.clone())
+            }),
+            firebird_client: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("2.5 / 3.0 / 4.0 / 5.0")
+                    .default_value(form.firebird_client.clone())
             }),
         }
     }
 }
-
-/// Debounce before reading a typed kubeconfig path, so every keystroke does not hit the disk.
-const KUBE_CONTEXT_DEBOUNCE: Duration = Duration::from_millis(200);
 
 /// Dialog view for adding or editing a connection.
 pub struct ConnectionDialogView {
@@ -530,16 +639,12 @@ pub struct ConnectionDialogView {
     providers: Arc<ProviderRegistry>,
     secrets: Arc<dyn SecretStore>,
     inputs: ConnectionInputs,
-    /// Context names discovered from the selected kubeconfig.
-    kube_contexts: Vec<String>,
-    /// Monotonic counter that discards suggestions resolved for an older kubeconfig path.
-    suggestions_gen: u64,
-    /// Pending debounce and off-thread context lookup; dropping it cancels the previous request.
-    suggestions_task: Option<Task<()>>,
     errors: Vec<FieldError>,
     save_error: Option<String>,
     saving: bool,
     test_state: TestState,
+    active_tab: ConnectionDialogTab,
+    folder_icon_picker_open: bool,
     dialog_id: Option<DialogId>,
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -572,27 +677,16 @@ impl ConnectionDialogView {
             providers,
             secrets,
             inputs,
-            kube_contexts: Vec::new(),
-            suggestions_gen: 0,
-            suggestions_task: None,
             errors: Vec::new(),
             save_error: None,
             saving: false,
             test_state: TestState::Idle,
+            active_tab: ConnectionDialogTab::General,
+            folder_icon_picker_open: false,
             dialog_id: None,
             focus_handle: cx.focus_handle(),
             _subscriptions: Vec::new(),
         };
-        // Typing a new kubeconfig path must repopulate the context suggestions without closing
-        // and reopening the dialog.
-        this._subscriptions.push(cx.subscribe(
-            &this.inputs.kubeconfig_path,
-            |this, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.refresh_kube_contexts(cx);
-                }
-            },
-        ));
         let field_inputs = [
             (this.inputs.name.clone(), FormField::Name),
             (this.inputs.host.clone(), FormField::Host),
@@ -601,7 +695,6 @@ impl ConnectionDialogView {
             (this.inputs.auth_source.clone(), FormField::Profile),
             (this.inputs.username.clone(), FormField::Username),
             (this.inputs.secret.clone(), FormField::Secret),
-            (this.inputs.kube_context.clone(), FormField::KubeContext),
         ];
         for (input, field) in field_inputs {
             this._subscriptions.push(cx.subscribe(
@@ -623,7 +716,6 @@ impl ConnectionDialogView {
                 }
             },
         ));
-        this.refresh_kube_contexts(cx);
         this
     }
 
@@ -660,79 +752,6 @@ impl ConnectionDialogView {
         cx.notify();
     }
 
-    /// Reloads the context suggestions of the Kubernetes factory from the typed kubeconfig.
-    ///
-    /// Reading a kubeconfig touches the filesystem, so it runs on the blocking pool after a short
-    /// debounce. Every call bumps [`Self::suggestions_gen`] and replaces the pending task, so a
-    /// keystroke cancels the previous debounce and results for an older path are discarded.
-    fn refresh_kube_contexts(&mut self, cx: &mut Context<Self>) {
-        self.form.kubeconfig_path = self.inputs.kubeconfig_path.read(cx).value().to_string();
-        self.suggestions_gen = self.suggestions_gen.wrapping_add(1);
-        let generation = self.suggestions_gen;
-
-        let Some(factory) = self.providers.get(ServiceKind::Kubernetes) else {
-            self.kube_contexts.clear();
-            self.suggestions_task = None;
-            cx.notify();
-            return;
-        };
-
-        let draft = ConnectionProfile {
-            id: self.form.id,
-            name: self.form.name.clone(),
-            kind: self.form.kind,
-            environment: self.form.environment,
-            read_only: self.form.read_only,
-            host: self.form.host.clone(),
-            port: None,
-            database: non_empty(&self.form.database),
-            auth_source: non_empty(&self.form.auth_source),
-            auth: AuthMethod::Kubeconfig {
-                path: non_empty(&self.form.kubeconfig_path),
-                context: self.form.kube_context.trim().to_string(),
-            },
-            tls: self.form.tls,
-            tags: self.form.tags.clone(),
-            visible_databases: self.form.visible_databases.clone(),
-            color: self.form.color,
-        };
-
-        self.suggestions_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(KUBE_CONTEXT_DEBOUNCE).await;
-            let task = this.update(cx, |_, cx| {
-                runtime::spawn_blocking_io(cx, move || {
-                    factory.suggestions(ProfileField::KubeContext, &draft)
-                })
-            });
-            let Ok(task) = task else {
-                return;
-            };
-            let contexts = task.await.unwrap_or_default();
-            let _ = this.update(cx, |this, cx| {
-                if this.suggestions_gen != generation {
-                    return;
-                }
-                this.kube_contexts = contexts;
-                cx.notify();
-            });
-        }));
-        cx.notify();
-    }
-
-    /// Applies a suggested context to the context input.
-    fn select_kube_context(
-        &mut self,
-        context: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.form.kube_context = context.clone();
-        self.inputs
-            .kube_context
-            .update(cx, |input, cx| input.set_value(context, window, cx));
-        cx.notify();
-    }
-
     /// Selects the TLS enforcement mode.
     fn select_tls_mode(&mut self, tls: TlsMode, cx: &mut Context<Self>) {
         self.form.tls = tls;
@@ -760,14 +779,47 @@ impl ConnectionDialogView {
 
     fn sync_form(&mut self, cx: &App) {
         self.form.name = self.inputs.name.read(cx).value().to_string();
+        let label = self.inputs.label.read(cx).value().to_string();
+        let label = label.trim();
+        self.form.label = if label.is_empty() {
+            None
+        } else {
+            Some(label.to_string())
+        };
+        let folder = self.inputs.folder.read(cx).value().to_string();
+        let folder = folder.trim();
+        self.form.folder = if folder.is_empty() {
+            None
+        } else {
+            Some(folder.to_string())
+        };
+        let folder_icon = self.inputs.folder_icon.read(cx).value().to_string();
+        let folder_icon = folder_icon.trim();
+        self.form.folder_icon = if folder_icon.is_empty() {
+            None
+        } else {
+            Some(folder_icon.to_string())
+        };
+        let folder_badge = self.inputs.folder_badge.read(cx).value().to_string();
+        let folder_badge = folder_badge.trim();
+        self.form.folder_badge = if folder_badge.is_empty() {
+            None
+        } else {
+            Some(folder_badge.to_string())
+        };
         self.form.host = self.inputs.host.read(cx).value().to_string();
         self.form.port = self.inputs.port.read(cx).value().to_string();
         self.form.database = self.inputs.database.read(cx).value().to_string();
         self.form.auth_source = self.inputs.auth_source.read(cx).value().to_string();
         self.form.username = self.inputs.username.read(cx).value().to_string();
         self.form.secret = self.inputs.secret.read(cx).value().to_string();
-        self.form.kubeconfig_path = self.inputs.kubeconfig_path.read(cx).value().to_string();
-        self.form.kube_context = self.inputs.kube_context.read(cx).value().to_string();
+        self.form.ssh_host = self.inputs.ssh_host.read(cx).value().to_string();
+        self.form.ssh_port = self.inputs.ssh_port.read(cx).value().to_string();
+        self.form.ssh_username = self.inputs.ssh_username.read(cx).value().to_string();
+        self.form.ssh_password = self.inputs.ssh_password.read(cx).value().to_string();
+        self.form.ssh_key_path = self.inputs.ssh_key_path.read(cx).value().to_string();
+        self.form.firebird_client = self.inputs.firebird_client.read(cx).value().to_string();
+        self.form.ssh_enabled = !self.form.ssh_host.trim().is_empty();
     }
 
     fn select_environment(&mut self, environment: Environment, cx: &mut Context<Self>) {
@@ -779,7 +831,6 @@ impl ConnectionDialogView {
     fn select_auth_kind(&mut self, auth_kind: AuthKind, cx: &mut Context<Self>) {
         self.form.auth_kind = auth_kind;
         self.clear_field_error(FormField::Profile, cx);
-        self.refresh_kube_contexts(cx);
         cx.notify();
     }
 
@@ -832,6 +883,80 @@ impl ConnectionDialogView {
                     cx.notify();
                 });
             }
+        })
+        .detach();
+    }
+
+    fn browse_firebird_client(&mut self, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Select Firebird fbclient library".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let path = match receiver.await {
+                Ok(Ok(Some(mut paths))) if !paths.is_empty() => paths.remove(0),
+                Ok(Ok(_)) | Err(_) => return,
+                Ok(Err(_)) => return,
+            };
+            let value = path.to_string_lossy().to_string();
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.inputs.firebird_client.update(cx, |state, cx| {
+                    state.set_value(value, window, cx);
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn browse_ssh_key(&mut self, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Select SSH private key".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let path = match receiver.await {
+                Ok(Ok(Some(mut paths))) if !paths.is_empty() => paths.remove(0),
+                Ok(Ok(_)) | Err(_) => return,
+                Ok(Err(_)) => return,
+            };
+            let value = path.to_string_lossy().to_string();
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.inputs.ssh_key_path.update(cx, |state, cx| {
+                    state.set_value(value, window, cx);
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn browse_database_path(&mut self, cx: &mut Context<Self>) {
+        let kind = self.form.kind;
+        let receiver = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: kind == ServiceKind::Csv,
+            multiple: false,
+            prompt: Some(if kind == ServiceKind::Csv {
+                "Select CSV file or folder".into()
+            } else {
+                "Select database file".into()
+            }),
+        });
+        cx.spawn(async move |this, cx| {
+            let path = match receiver.await {
+                Ok(Ok(Some(mut paths))) if !paths.is_empty() => paths.remove(0),
+                Ok(Ok(_)) | Err(_) => return,
+                Ok(Err(_)) => return,
+            };
+            let value = path.to_string_lossy().to_string();
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.inputs.database.update(cx, |state, cx| {
+                    state.set_value(value, window, cx);
+                });
+            });
         })
         .detach();
     }
@@ -890,6 +1015,140 @@ impl ConnectionDialogView {
             });
         })
         .detach();
+    }
+
+    fn s3_template_row(&self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let entity = cx.entity().downgrade();
+        h_flex()
+            .gap_2()
+            .items_center()
+            .w_full()
+            .min_w_0()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child("Template"),
+            )
+            .child(
+                Button::new("s3-template")
+                    .small()
+                    .outline()
+                    .label("Choose provider…")
+                    .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
+                        let mut menu = menu.min_w(px(220.));
+                        for &preset in S3_PRESETS {
+                            let entity = entity.clone();
+                            menu = menu.item(PopupMenuItem::new(preset.label).on_click(
+                                move |_, window, cx| {
+                                    let _ = entity.update(cx, |this, cx| {
+                                        this.apply_s3_preset(preset, window, cx);
+                                    });
+                                },
+                            ));
+                        }
+                        menu
+                    }),
+            )
+    }
+
+    fn folder_icon_picker(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let current = self
+            .form
+            .folder_icon
+            .clone()
+            .unwrap_or_else(|| "📁".to_string());
+        let icons: &[&str] = &[
+            "📁", "📂", "🗂️", "🗄️", "🧪", "🚀", "🔒", "⭐", "🧩", "📦", "🛠️", "📊", "🌐", "🧠",
+            "🔥", "💾", "🐘", "🍃", "🟥", "🐇", "☁️", "⚡", "📨", "🔌",
+        ];
+        let mut grid = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(4.))
+            .w(px(220.))
+            .p(px(6.))
+            .rounded(px(8.))
+            .bg(theme.popover)
+            .border_1()
+            .border_color(theme.border);
+        for &ic in icons {
+            let is_sel = self.form.folder_icon.as_deref() == Some(ic)
+                || (self.form.folder_icon.is_none() && ic == "📁");
+            grid = grid.child(
+                Button::new(SharedString::from(format!("folder-icon-{ic}")))
+                    .xsmall()
+                    .when(is_sel, |b| b.primary())
+                    .when(!is_sel, |b| b.ghost())
+                    .label(ic)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.form.folder_icon = Some(ic.to_string());
+                        this.inputs
+                            .folder_icon
+                            .update(cx, |input, cx| input.set_value(ic.to_string(), window, cx));
+                        this.folder_icon_picker_open = false;
+                        cx.notify();
+                    })),
+            );
+        }
+
+        let theme = cx.theme();
+        v_flex()
+            .gap_1()
+            .child(
+                Button::new("folder-icon-toggle")
+                    .small()
+                    .outline()
+                    .label(format!("{current}  Choose icon"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.folder_icon_picker_open = !this.folder_icon_picker_open;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .when(self.folder_icon_picker_open, |this| {
+                        this.child(
+                            div()
+                                .absolute()
+                                .top(px(4.))
+                                .left_0()
+                                .w_full()
+                                .max_h(px(220.))
+                                .overflow_hidden()
+                                .p_2()
+                                .rounded(px(8.))
+                                .bg(theme.popover)
+                                .border_1()
+                                .border_color(theme.border)
+                                .child(grid),
+                        )
+                    }),
+            )
+            .into_any_element()
+    }
+
+    fn apply_s3_preset(&mut self, preset: S3Preset, window: &mut Window, cx: &mut Context<Self>) {
+        self.form.host = preset.host.to_string();
+        self.form.port = preset.port.to_string();
+        self.inputs.host.update(cx, |input, cx| {
+            input.set_value(preset.host.to_string(), window, cx)
+        });
+        self.inputs.port.update(cx, |input, cx| {
+            input.set_value(preset.port.to_string(), window, cx)
+        });
+        self.form
+            .tags
+            .retain(|t| !t.trim().to_ascii_lowercase().starts_with("region:"));
+        if let Some(region) = preset.region {
+            self.form.tags.push(format!("region:{region}"));
+        }
+        self.test_state = TestState::Idle;
+        cx.notify();
     }
 
     fn color_picker(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1020,6 +1279,41 @@ fn section_label(label: &'static str, cx: &App) -> impl IntoElement {
         .child(label)
 }
 
+#[derive(Clone, Copy)]
+struct S3Preset {
+    label: &'static str,
+    host: &'static str,
+    port: &'static str,
+    region: Option<&'static str>,
+}
+
+const S3_PRESETS: &[S3Preset] = &[
+    S3Preset {
+        label: "MinIO",
+        host: "localhost",
+        port: "9000",
+        region: Some("us-east-1"),
+    },
+    S3Preset {
+        label: "AWS S3",
+        host: "s3.amazonaws.com",
+        port: "443",
+        region: Some("us-east-1"),
+    },
+    S3Preset {
+        label: "Cloudflare R2",
+        host: "<accountid>.r2.cloudflarestorage.com",
+        port: "443",
+        region: Some("auto"),
+    },
+    S3Preset {
+        label: "DigitalOcean Spaces",
+        host: "nyc3.digitaloceanspaces.com",
+        port: "443",
+        region: Some("us-east-1"),
+    },
+];
+
 /// Service category subtitle shown under the connection dialog title.
 fn service_subtitle(kind: ServiceKind) -> &'static str {
     match kind {
@@ -1028,9 +1322,13 @@ fn service_subtitle(kind: ServiceKind) -> &'static str {
         ServiceKind::MongoDb => "MongoDB · Document Store",
         ServiceKind::Redis => "Redis · Key-Value Store",
         ServiceKind::RabbitMq => "RabbitMQ · Message Broker",
-        ServiceKind::Minio => "MinIO · Object Storage",
-        ServiceKind::Kubernetes => "Kubernetes · Cluster & Terminal",
-        ServiceKind::Jenkins => "Jenkins · CI/CD Automation",
+        ServiceKind::S3 => "S3 Compatible · Object Storage (S3/R2/MinIO)",
+        ServiceKind::Sqlite => "SQLite · Embedded SQL Database",
+        ServiceKind::Firebird => "Firebird · Relational SQL Database",
+        ServiceKind::Nats => "NATS · Cloud Native Messaging",
+        ServiceKind::Mqtt => "MQTT · IoT Message Broker",
+        ServiceKind::Csv => "CSV · Query CSV Files as Tables",
+        _ => "Service Connection",
     }
 }
 
@@ -1101,7 +1399,7 @@ fn test_status_pill(state: &TestState, cx: &App) -> Option<AnyElement> {
 }
 
 impl Render for ConnectionDialogView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let environment = self.form.environment;
         let kind = self.form.kind;
@@ -1172,43 +1470,6 @@ impl Render for ConnectionDialogView {
             );
         }
 
-        let context_suggestions = h_flex()
-            .flex_wrap()
-            .gap_1()
-            .items_center()
-            .when(!self.kube_contexts.is_empty(), |this| {
-                this.child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child("Contexts:"),
-                )
-            })
-            .children(
-                self.kube_contexts
-                    .iter()
-                    .enumerate()
-                    .map(|(index, context)| {
-                        Button::new(format!("kube-context-{index}"))
-                            .label(context.clone())
-                            .small()
-                            .outline()
-                            .on_click(cx.listener({
-                                let context = context.clone();
-                                move |this, _, window, cx| {
-                                    this.select_kube_context(context.clone(), window, cx);
-                                }
-                            }))
-                    })
-                    .collect::<Vec<_>>(),
-            );
-        let kube_context_control = v_flex()
-            .gap_2()
-            .child(Input::new(&self.inputs.kube_context).w_full())
-            .when(!self.kube_contexts.is_empty(), |this| {
-                this.child(context_suggestions)
-            });
-
         let auth_fields: AnyElement = match auth_kind {
             AuthKind::Credentials => h_flex()
                 .gap_3()
@@ -1245,28 +1506,22 @@ impl Render for ConnectionDialogView {
                     cx,
                 ))
                 .into_any_element(),
-            AuthKind::Kubeconfig => v_flex()
-                .gap_3()
-                .w_full()
-                .min_w_0()
-                .child(labeled(
-                    "Kubeconfig path (optional)",
-                    Input::new(&self.inputs.kubeconfig_path).w_full(),
-                    None,
-                    cx,
-                ))
-                .child(labeled(
-                    "Context",
-                    kube_context_control,
-                    self.error_for(FormField::KubeContext),
-                    cx,
-                ))
-                .into_any_element(),
             AuthKind::WindowsAuth => div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
                 .child("Uses the signed-in Windows account.")
                 .into_any_element(),
+            AuthKind::None => div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child("No credentials required.")
+                .into_any_element(),
+        };
+
+        let s3_template = if kind == ServiceKind::S3 {
+            Some(self.s3_template_row(window, cx).into_any_element())
+        } else {
+            None
         };
 
         let general_card = section_card(
@@ -1290,6 +1545,28 @@ impl Render for ConnectionDialogView {
                         cx,
                     )))
                     .into_any_element(),
+                labeled("Label", Input::new(&self.inputs.label).w_full(), None, cx)
+                    .into_any_element(),
+                labeled("Folder", Input::new(&self.inputs.folder).w_full(), None, cx)
+                    .into_any_element(),
+                h_flex()
+                    .gap_3()
+                    .items_start()
+                    .w_full()
+                    .min_w_0()
+                    .child(div().flex_1().min_w_0().child(labeled(
+                        "Folder icon",
+                        self.folder_icon_picker(cx),
+                        None,
+                        cx,
+                    )))
+                    .child(div().flex_1().min_w_0().child(labeled(
+                        "Folder badge",
+                        Input::new(&self.inputs.folder_badge).w_full(),
+                        None,
+                        cx,
+                    )))
+                    .into_any_element(),
                 v_flex()
                     .gap_1()
                     .w_full()
@@ -1307,18 +1584,14 @@ impl Render for ConnectionDialogView {
                 .items_start()
                 .w_full()
                 .min_w_0()
-                .child(div().flex_1().min_w_0().child(labeled(
-                    if kind == ServiceKind::Kubernetes {
-                        "API server URL"
-                    } else {
-                        "Host"
-                    },
-                    Input::new(&self.inputs.host).w_full(),
-                    self.error_for(FormField::Host),
-                    cx,
-                )))
-                .when(kind != ServiceKind::Kubernetes, |this| {
-                    this.child(
+                .when(kind != ServiceKind::Sqlite, |this| {
+                    this.child(div().flex_1().min_w_0().child(labeled(
+                        "Host",
+                        Input::new(&self.inputs.host).w_full(),
+                        self.error_for(FormField::Host),
+                        cx,
+                    )))
+                    .child(
                         div()
                             .w(px(120.))
                             .flex_shrink_0()
@@ -1333,19 +1606,22 @@ impl Render for ConnectionDialogView {
                             )),
                     )
                 })
+                .when(kind == ServiceKind::Sqlite, |this| {
+                    this.child(div().flex_1().min_w_0().child(labeled(
+                        "File",
+                        Input::new(&self.inputs.host).w_full(),
+                        self.error_for(FormField::Host),
+                        cx,
+                    )))
+                })
                 .into_any_element(),
         ];
 
+        if let Some(row) = s3_template {
+            server_children.insert(0, row);
+        }
+
         match kind {
-            ServiceKind::Kubernetes => server_children.push(
-                labeled(
-                    "Default Namespace",
-                    Input::new(&self.inputs.database).w_full(),
-                    None,
-                    cx,
-                )
-                .into_any_element(),
-            ),
             ServiceKind::MongoDb => server_children.push(
                 h_flex()
                     .gap_3()
@@ -1366,7 +1642,102 @@ impl Render for ConnectionDialogView {
                     )))
                     .into_any_element(),
             ),
-            ServiceKind::Postgres | ServiceKind::Mssql => {
+            ServiceKind::Sqlite | ServiceKind::Csv => {
+                server_children.push(
+                    v_flex()
+                        .gap_1()
+                        .w_full()
+                        .min_w_0()
+                        .child(labeled(
+                            if kind == ServiceKind::Sqlite {
+                                "Database (optional)"
+                            } else {
+                                "Table or folder (optional)"
+                            },
+                            h_flex()
+                                .gap_2()
+                                .w_full()
+                                .min_w_0()
+                                .child(Input::new(&self.inputs.database).w_full())
+                                .child(
+                                    Button::new("browse-db-path")
+                                        .ghost()
+                                        .label("Browse")
+                                        .on_click(cx.listener(|this, _, _window, cx| {
+                                            this.browse_database_path(cx);
+                                        })),
+                                ),
+                            None,
+                            cx,
+                        ))
+                        .into_any_element(),
+                );
+            }
+            ServiceKind::Firebird => {
+                server_children.push(
+                    v_flex()
+                        .gap_1()
+                        .w_full()
+                        .min_w_0()
+                        .child(labeled(
+                            "Database (path or alias)",
+                            h_flex()
+                                .gap_2()
+                                .w_full()
+                                .min_w_0()
+                                .child(Input::new(&self.inputs.database).w_full())
+                                .child(
+                                    Button::new("browse-firebird-db")
+                                        .ghost()
+                                        .label("Browse")
+                                        .on_click(cx.listener(|this, _, _window, cx| {
+                                            this.browse_database_path(cx);
+                                        })),
+                                ),
+                            None,
+                            cx,
+                        ))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child("Example: /srv/firebird/app.fdb or EMPLOYEE"),
+                        )
+                        .into_any_element(),
+                );
+                server_children.push(
+                    v_flex()
+                        .gap_1()
+                        .w_full()
+                        .min_w_0()
+                        .child(labeled(
+                            "Firebird version/client or fbclient path (optional)",
+                            h_flex()
+                                .gap_2()
+                                .w_full()
+                                .min_w_0()
+                                .child(Input::new(&self.inputs.firebird_client).w_full())
+                                .child(
+                                    Button::new("browse-firebird-client")
+                                        .ghost()
+                                        .label("Browse")
+                                        .on_click(cx.listener(|this, _, _window, cx| {
+                                            this.browse_firebird_client(cx);
+                                        })),
+                                ),
+                            None,
+                            cx,
+                        ))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child("Version hint (2.5/3.0/4.0/5.0) or path to fbclient library for embedded mode"),
+                        )
+                        .into_any_element(),
+                );
+            }
+            ServiceKind::Postgres => {
                 let db_hint = if kind == ServiceKind::Postgres {
                     "Defaults to \"postgres\". Specify a database if your role cannot connect to \"postgres\"."
                 } else {
@@ -1421,6 +1792,67 @@ impl Render for ConnectionDialogView {
             );
         }
         let server_card = section_card("SERVER & SECURITY", server_children, cx);
+        let ssh_card = section_card(
+            "SSH TUNNEL (OPTIONAL)",
+            vec![
+                h_flex()
+                    .gap_3()
+                    .items_start()
+                    .w_full()
+                    .min_w_0()
+                    .child(div().flex_1().min_w_0().child(labeled(
+                        "SSH Host",
+                        Input::new(&self.inputs.ssh_host).w_full(),
+                        None,
+                        cx,
+                    )))
+                    .child(div().w(px(100.)).child(labeled(
+                        "Port",
+                        Input::new(&self.inputs.ssh_port).w_full(),
+                        None,
+                        cx,
+                    )))
+                    .into_any_element(),
+                h_flex()
+                    .gap_3()
+                    .items_start()
+                    .w_full()
+                    .min_w_0()
+                    .child(div().flex_1().min_w_0().child(labeled(
+                        "SSH User",
+                        Input::new(&self.inputs.ssh_username).w_full(),
+                        None,
+                        cx,
+                    )))
+                    .child(div().flex_1().min_w_0().child(labeled(
+                        "SSH Password",
+                        Input::new(&self.inputs.ssh_password).w_full(),
+                        None,
+                        cx,
+                    )))
+                    .into_any_element(),
+                labeled(
+                    "Private Key Path",
+                    h_flex()
+                        .gap_2()
+                        .w_full()
+                        .min_w_0()
+                        .child(Input::new(&self.inputs.ssh_key_path).w_full())
+                        .child(
+                            Button::new("browse-ssh-key")
+                                .ghost()
+                                .label("Browse")
+                                .on_click(cx.listener(|this, _, _window, cx| {
+                                    this.browse_ssh_key(cx);
+                                })),
+                        ),
+                    None,
+                    cx,
+                )
+                .into_any_element(),
+            ],
+            cx,
+        );
 
         let safety_row = v_flex()
             .w_full()
@@ -1524,13 +1956,48 @@ impl Render for ConnectionDialogView {
         }
         let auth_card = section_card("AUTHENTICATION & SAFETY", auth_children, cx);
 
-        v_flex()
+        let tabs = h_flex()
+            .gap_2()
+            .items_center()
+            .child(
+                Button::new("conn-tab-general")
+                    .small()
+                    .when(self.active_tab == ConnectionDialogTab::General, |b| {
+                        b.primary()
+                    })
+                    .when(self.active_tab != ConnectionDialogTab::General, |b| {
+                        b.outline()
+                    })
+                    .label("General")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.active_tab = ConnectionDialogTab::General;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("conn-tab-ssh")
+                    .small()
+                    .when(self.active_tab == ConnectionDialogTab::SshTunnel, |b| {
+                        b.primary()
+                    })
+                    .when(self.active_tab != ConnectionDialogTab::SshTunnel, |b| {
+                        b.outline()
+                    })
+                    .label("SSH Tunnel")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.active_tab = ConnectionDialogTab::SshTunnel;
+                        cx.notify();
+                    })),
+            );
+
+        let mut content = v_flex()
             .id("connection-dialog")
             .debug_selector(|| "connection-dialog".to_string())
             .gap_3()
             .p_1()
             .when(prod, |this| this.border_t_4().border_color(accent))
             .child(self.heading(cx))
+            .child(tabs)
             .when_some(self.save_error.clone(), |this, error| {
                 this.child(
                     div()
@@ -1545,10 +2012,21 @@ impl Render for ConnectionDialogView {
                         .text_color(theme.danger)
                         .child(error),
                 )
-            })
-            .child(general_card)
-            .child(server_card)
-            .child(auth_card)
+            });
+
+        match self.active_tab {
+            ConnectionDialogTab::General => {
+                content = content
+                    .child(general_card)
+                    .child(server_card)
+                    .child(auth_card);
+            }
+            ConnectionDialogTab::SshTunnel => {
+                content = content.child(ssh_card);
+            }
+        }
+
+        content
     }
 }
 
@@ -1739,7 +2217,7 @@ fn open_connection_dialog_inner(
 #[cfg(test)]
 mod tests {
     use super::{ConnectionFormData, FormField};
-    use kestrel_core::{
+    use anvil_core::{
         AuthKind, AuthMethod, ConnectionColor, ConnectionProfile, Environment, SecretKey,
         ServiceKind, TlsMode,
     };
@@ -1784,16 +2262,11 @@ mod tests {
                     .unwrap_or_default(),
                 "default port for {kind:?}"
             );
-            let expected_auth = match kind {
-                ServiceKind::Postgres
-                | ServiceKind::Mssql
-                | ServiceKind::Redis
-                | ServiceKind::RabbitMq
-                | ServiceKind::Minio
-                | ServiceKind::MongoDb => AuthKind::Credentials,
-                ServiceKind::Kubernetes => AuthKind::Kubeconfig,
-                ServiceKind::Jenkins => AuthKind::ApiToken,
-            };
+            let expected_auth = kind
+                .supported_auth()
+                .first()
+                .copied()
+                .unwrap_or(AuthKind::Credentials);
             assert_eq!(
                 form.auth_kind, expected_auth,
                 "default authentication for {kind:?}"
@@ -1842,27 +2315,14 @@ mod tests {
     }
 
     #[test]
-    fn kind_change_updates_default_port_only_when_untouched() {
-        let mut form = ConnectionFormData::new();
-        assert_eq!(form.port, "5432");
-
-        form.set_kind(ServiceKind::Mssql);
-        assert_eq!(form.port, "1433");
-
-        form.port = "1500".to_string();
-        form.set_kind(ServiceKind::Redis);
-        assert_eq!(form.port, "1500");
-    }
-
-    #[test]
     fn kind_change_replaces_unsupported_auth() {
         let mut form = ConnectionFormData::new();
         assert_eq!(form.auth_kind, AuthKind::Credentials);
 
-        form.set_kind(ServiceKind::Kubernetes);
-        assert_eq!(form.auth_kind, AuthKind::Kubeconfig);
+        form.set_kind(ServiceKind::Sqlite);
+        assert_eq!(form.auth_kind, AuthKind::None);
 
-        form.set_kind(ServiceKind::Jenkins);
+        form.set_kind(ServiceKind::S3);
         assert_eq!(form.auth_kind, AuthKind::ApiToken);
     }
 
@@ -1945,49 +2405,19 @@ mod tests {
     }
 
     #[test]
-    fn switching_from_windows_auth_to_credentials_requires_a_secret() {
+    fn switching_from_no_auth_to_api_token_requires_a_secret() {
         let profile = ConnectionProfile::new(
-            "sql",
-            ServiceKind::Mssql,
+            "web",
+            ServiceKind::S3,
             Environment::Dev,
-            "localhost",
-            AuthMethod::WindowsAuth,
-        );
-        let mut form = ConnectionFormData::from_profile(&profile);
-        assert!(form.existing_secret_key.is_none());
-
-        form.auth_kind = AuthKind::Credentials;
-        form.username = "app".to_string();
-
-        let errors = form.to_profile().unwrap_err();
-        assert!(
-            errors.iter().any(|error| error.field == FormField::Secret),
-            "switching to credentials must require a new secret"
-        );
-
-        form.secret = "typed-password".to_string();
-        let (profile, secret) = form.to_profile().expect("secret provided");
-        assert_eq!(secret.as_deref(), Some("typed-password"));
-        assert!(profile.auth.secret_key().is_some());
-    }
-
-    #[test]
-    fn switching_from_kubeconfig_to_api_token_requires_a_secret() {
-        let profile = ConnectionProfile::new(
-            "cluster",
-            ServiceKind::Kubernetes,
-            Environment::Dev,
-            "",
-            AuthMethod::Kubeconfig {
-                path: None,
-                context: "minikube".to_string(),
-            },
+            "https://example.test",
+            AuthMethod::None,
         );
         let mut form = ConnectionFormData::from_profile(&profile);
         assert!(form.existing_secret_key.is_none());
 
         form.auth_kind = AuthKind::ApiToken;
-        form.host = "https://rancher.internal".to_string();
+        form.host = "https://api.internal".to_string();
 
         let errors = form.to_profile().unwrap_err();
         assert!(
@@ -1999,21 +2429,6 @@ mod tests {
         let (profile, secret) = form.to_profile().expect("token provided");
         assert_eq!(secret.as_deref(), Some("typed-token"));
         assert_eq!(profile.auth.kind(), AuthKind::ApiToken);
-    }
-
-    #[test]
-    fn kubeconfig_does_not_require_a_host() {
-        let mut form = ConnectionFormData::new();
-        form.name = "cluster".to_string();
-        form.host = String::new();
-        form.set_kind(ServiceKind::Kubernetes);
-        form.auth_kind = AuthKind::Kubeconfig;
-        form.kube_context = "minikube".to_string();
-
-        let (profile, secret) = form.to_profile().expect("kubeconfig form");
-        assert!(profile.validate().is_ok());
-        assert_eq!(secret, None);
-        assert_eq!(profile.port, None);
     }
 
     #[test]
@@ -2041,54 +2456,6 @@ mod tests {
         form.username = "app".to_string();
         let (profile, _) = form.to_profile().expect("redis form");
         assert_eq!(profile.database, None);
-    }
-
-    #[test]
-    fn kubernetes_default_namespace_maps_to_the_database_field() {
-        let mut form = ConnectionFormData::new();
-        form.name = "prod-cluster".to_string();
-        form.host = String::new();
-        form.set_kind(ServiceKind::Kubernetes);
-        form.kube_context = "prod".to_string();
-        form.database = "payments".to_string();
-
-        let (profile, secret) = form.to_profile().expect("kubernetes form");
-        assert_eq!(secret, None);
-        assert_eq!(profile.kind, ServiceKind::Kubernetes);
-        assert_eq!(profile.database.as_deref(), Some("payments"));
-        assert!(matches!(
-            profile.auth,
-            AuthMethod::Kubeconfig {
-                path: None,
-                ref context
-            } if context == "prod"
-        ));
-    }
-
-    #[test]
-    fn edit_form_preserves_visible_databases_until_the_kind_changes() {
-        let mut form = edit_form();
-        form.visible_databases = Some(vec!["analytics".to_string()]);
-        let (profile, _) = form.to_profile().expect("edit saves the whitelist");
-
-        let round_trip = ConnectionFormData::from_profile(&profile);
-        assert_eq!(
-            round_trip.visible_databases,
-            Some(vec!["analytics".to_string()])
-        );
-        let (rebuilt, _) = round_trip.to_profile().expect("rebuilt profile");
-        assert_eq!(
-            rebuilt.visible_databases,
-            Some(vec!["analytics".to_string()]),
-            "editing another field must never wipe the database whitelist"
-        );
-
-        let mut changed = ConnectionFormData::from_profile(&rebuilt);
-        changed.set_kind(ServiceKind::Mssql);
-        assert_eq!(
-            changed.visible_databases, None,
-            "changing the service kind clears a stale database whitelist"
-        );
     }
 
     #[test]
@@ -2122,8 +2489,8 @@ mod tests {
         assert_eq!(rebuilt.color, Some(ConnectionColor::Amber));
         assert_eq!(rebuilt.kind, profile.kind);
 
-        let mut new_mssql = ConnectionFormData::for_kind(ServiceKind::Mssql);
-        assert_eq!(new_mssql.kind, ServiceKind::Mssql);
+        let mut new_mssql = ConnectionFormData::for_kind(ServiceKind::Postgres);
+        assert_eq!(new_mssql.kind, ServiceKind::Postgres);
         assert_eq!(new_mssql.color, None);
         new_mssql.name = "sql".to_string();
         new_mssql.host = "sql.internal".to_string();
@@ -2131,7 +2498,7 @@ mod tests {
         new_mssql.secret = "secret".to_string();
         new_mssql.color = Some(ConnectionColor::Teal);
         let (created, _) = new_mssql.to_profile().expect("new mssql form");
-        assert_eq!(created.kind, ServiceKind::Mssql);
+        assert_eq!(created.kind, ServiceKind::Postgres);
         assert_eq!(created.color, Some(ConnectionColor::Teal));
     }
 

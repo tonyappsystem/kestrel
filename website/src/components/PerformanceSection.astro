@@ -30,8 +30,8 @@ const benchmarks = [
     scenario: 'Idle',
     detail: 'No open connections or query tabs',
     ratio: '19.6x less',
-    kestrelMb: '63.3',
-    kestrelPct: 5.1,
+    anvilMb: '63.3',
+    anvilPct: 5.1,
     datagripMb: '1,240.5',
     datagripPct: 88.9,
   },
@@ -39,8 +39,8 @@ const benchmarks = [
     scenario: 'Active workspace',
     detail: 'Multiple connections and tabs open',
     ratio: '13.5x less',
-    kestrelMb: '103.0',
-    kestrelPct: 7.4,
+    anvilMb: '103.0',
+    anvilPct: 7.4,
     datagripMb: '1,395.8',
     datagripPct: 100,
   },
@@ -52,7 +52,7 @@ const benchmarks = [
     <div class="max-w-[44rem]">
       <h2 class="section-title text-ink">Built in Rust. Rendered on the GPU.</h2>
       <p class="mt-5 text-pretty text-base leading-relaxed text-muted">
-        Kestrel compiles to a single native binary with GPUI instead of bundling Electron and
+        Anvil compiles to a single native binary with GPUI instead of bundling Electron and
         Chromium or shipping a JVM. The interface, providers, and Copilot share one process.
       </p>
       <p class="mt-4 font-mono text-xs text-faint">
@@ -74,7 +74,7 @@ const benchmarks = [
         <div class="col-span-4">Scenario</div>
         <div class="col-span-4 flex items-center gap-2 text-ink">
           <span class="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" aria-hidden="true" />
-          <span>Kestrel</span>
+          <span>Anvil</span>
         </div>
         <div class="col-span-4 flex items-center gap-2 text-muted">
           <span class="h-1.5 w-1.5 rounded-full bg-[#A78BFA]" aria-hidden="true" />
@@ -94,7 +94,7 @@ const benchmarks = [
               <div class="sm:col-span-4">
                 <div class="flex items-baseline justify-between gap-3 font-mono">
                   <span class="text-sm font-semibold text-ink">
-                    {item.kestrelMb}
+                    {item.anvilMb}
                     <span class="ml-1 text-xs font-normal text-faint">MB</span>
                   </span>
                   <span class="text-xs text-[#38BDF8]">{item.ratio}</span>
@@ -102,7 +102,7 @@ const benchmarks = [
                 <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                   <div
                     class="h-full rounded-full bg-[#38BDF8]"
-                    style={`width: ${item.kestrelPct}%`}
+                    style={`width: ${item.anvilPct}%`}
                   />
                 </div>
               </div>

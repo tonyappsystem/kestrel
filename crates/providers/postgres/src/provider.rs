@@ -15,9 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use async_trait::async_trait;
-use futures_util::StreamExt as _;
-use kestrel_core::{
+use anvil_core::{
     AdminObject, AdminObjectKind, AdminObjectList, AuthMethod, CellValue, ColumnMeta,
     ConnectionProfile, ConnectionProvider, CoreError, CoreResult, DiagramSchema, DiagramScope,
     Dialect, EditBatch, EditColumn, EditOutcome, EditTarget, Editability, ExecutionPlan,
@@ -28,6 +26,8 @@ use kestrel_core::{
     parse_object_name, parse_postgres_plan, quote_ident, raw_only_plan, role_change_sql,
     single_table_select, sql_guard, validate_batch, validate_role_change,
 };
+use async_trait::async_trait;
+use futures_util::StreamExt as _;
 use postgres_types::private::BytesMut;
 use postgres_types::{Format, IsNull, ToSql, Type};
 use tokio::sync::Mutex;
@@ -1478,7 +1478,7 @@ static CURSOR_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn next_cursor_name() -> String {
     let counter = CURSOR_COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("kestrel_cursor_{counter}")
+    format!("anvil_cursor_{counter}")
 }
 
 /// Probes whether the connection is already inside a user-started transaction.
@@ -1868,7 +1868,7 @@ fn is_multi_statement_error(err: &tokio_postgres::Error) -> bool {
     })
 }
 
-/// Maps a SQLSTATE to a Kestrel error without server context.
+/// Maps a SQLSTATE to a Anvil error without server context.
 ///
 /// Used for classification and by tests; [`map_pg_error`] adds the server message.
 pub fn map_sqlstate(code: &str) -> CoreError {
@@ -1933,7 +1933,7 @@ impl ToSql for Param<'_> {
         match self.0 {
             CellValue::Null => Ok(IsNull::Yes),
             CellValue::Bytes(bytes) => {
-                out.extend_from_slice(kestrel_core::hex_bytes(bytes).as_bytes());
+                out.extend_from_slice(anvil_core::hex_bytes(bytes).as_bytes());
                 Ok(IsNull::No)
             }
             CellValue::Float(value) => {
@@ -2365,7 +2365,7 @@ fn build_pg_target(
 
 #[cfg(test)]
 mod tests {
-    use kestrel_core::{Environment, SecretKey};
+    use anvil_core::{Environment, SecretKey};
 
     use super::*;
 
@@ -2400,14 +2400,14 @@ mod tests {
         assert_eq!(factory.kind(), ServiceKind::Postgres);
 
         let credentials = AuthMethod::Credentials {
-            username: "kestrel".to_string(),
+            username: "anvil".to_string(),
             secret_key: SecretKey::for_profile(Uuid::new_v4()),
         };
         assert!(factory.supports(&profile(credentials, false)));
-        assert!(!factory.supports(&profile(AuthMethod::WindowsAuth, true)));
+        assert!(!factory.supports(&profile(AuthMethod::None, true)));
 
-        let mut mssql = profile(AuthMethod::WindowsAuth, false);
-        mssql.kind = ServiceKind::Mssql;
+        let mut mssql = profile(AuthMethod::None, false);
+        mssql.kind = ServiceKind::Postgres;
         assert!(!factory.supports(&mssql));
     }
 
@@ -2809,10 +2809,10 @@ mod tests {
         let provider = offline(true);
         let change = RoleChange {
             original: None,
-            desired: kestrel_core::RoleSpec {
+            desired: anvil_core::RoleSpec {
                 name: "new_role".to_string(),
                 comment: None,
-                attributes: kestrel_core::RoleAttributes::default(),
+                attributes: anvil_core::RoleAttributes::default(),
                 grants: std::collections::BTreeMap::new(),
             },
             password: None,
@@ -2829,10 +2829,10 @@ mod tests {
         let provider = offline(false);
         let change = RoleChange {
             original: None,
-            desired: kestrel_core::RoleSpec {
+            desired: anvil_core::RoleSpec {
                 name: "pg_forbidden".to_string(),
                 comment: None,
-                attributes: kestrel_core::RoleAttributes::default(),
+                attributes: anvil_core::RoleAttributes::default(),
                 grants: std::collections::BTreeMap::new(),
             },
             password: None,
@@ -2911,7 +2911,7 @@ mod tests {
     #[tokio::test]
     async fn explain_pre_cancelled_request_is_rejected_before_connecting() {
         let provider = offline(false);
-        let token = kestrel_core::CancellationToken::new();
+        let token = anvil_core::CancellationToken::new();
         token.cancel();
         let err = provider
             .explain(ExplainRequest::new("SELECT 1", ExplainMode::Estimated).with_cancel(token))

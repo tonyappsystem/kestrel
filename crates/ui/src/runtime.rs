@@ -8,8 +8,8 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use anvil_core::{CoreError, CoreResult};
 use gpui_kit::{App, Global, Task};
-use kestrel_core::{CoreError, CoreResult};
 use tokio::runtime::{Builder, Handle, Runtime};
 
 /// Application-wide multi-threaded Tokio runtime.
@@ -29,7 +29,7 @@ impl TokioRuntime {
 
         let rt = Builder::new_multi_thread()
             .worker_threads(worker_threads)
-            .thread_name("kestrel-io")
+            .thread_name("anvil-io")
             .enable_all()
             .build()?;
 

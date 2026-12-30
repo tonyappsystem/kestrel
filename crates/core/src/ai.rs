@@ -1,7 +1,7 @@
 //! AI assistant contract shared between the UI and the AI implementation crate.
 //!
 //! The UI only ever talks to [`AiAssistant`]; concrete HTTP/OpenAI-compatible clients live in
-//! `kestrel-ai`. Secret material (the API key) is never part of [`AiConfig`]: it lives in the
+//! `anvil-ai`. Secret material (the API key) is never part of [`AiConfig`]: it lives in the
 //! [`SecretStore`](crate::SecretStore) under [`AI_API_KEY_SECRET`] / [`SecretKey::for_ai`].
 
 use async_trait::async_trait;
@@ -23,14 +23,72 @@ fn default_true() -> bool {
     true
 }
 
+/// Which AI backend to use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AiProviderKind {
+    /// OpenAI-compatible `/chat/completions` endpoint.
+    #[default]
+    OpenAiCompatible,
+    /// Local `codex` CLI binary.
+    Codex,
+    /// Local `claude` CLI binary.
+    Claude,
+    /// Local `gemini` CLI binary.
+    Gemini,
+}
+
+impl AiProviderKind {
+    /// Stable id for UI/storage.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::OpenAiCompatible => "openai_compatible",
+            Self::Codex => "codex",
+            Self::Claude => "claude",
+            Self::Gemini => "gemini",
+        }
+    }
+
+    /// Human label.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::OpenAiCompatible => "OpenAI Compatible",
+            Self::Codex => "Codex CLI",
+            Self::Claude => "Claude CLI",
+            Self::Gemini => "Gemini CLI",
+        }
+    }
+
+    /// Default binary name.
+    pub fn default_command(self) -> &'static str {
+        match self {
+            Self::OpenAiCompatible => "",
+            Self::Codex => "codex",
+            Self::Claude => "claude",
+            Self::Gemini => "gemini",
+        }
+    }
+
+    /// Whether this provider uses a local CLI binary.
+    pub fn is_cli(self) -> bool {
+        !matches!(self, Self::OpenAiCompatible)
+    }
+}
+
 /// Non-secret AI provider settings persisted in `ai_settings.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AiConfig {
+    /// Selected backend/provider.
+    #[serde(default)]
+    pub provider: AiProviderKind,
     /// OpenAI-compatible API base URL, for example `https://api.openai.com/v1`.
     pub endpoint_url: String,
-    /// Chat model name sent to the endpoint.
+    /// Chat model name sent to the endpoint / CLI when applicable.
     pub model: String,
+    /// Local CLI binary path or command name for CLI providers.
+    #[serde(default)]
+    pub command: String,
     /// Whether AI actions are allowed to issue requests.
     pub enabled: bool,
     /// Whether the configured endpoint/model supports OpenAI-style tool calling.
@@ -47,8 +105,10 @@ pub struct AiConfig {
 impl Default for AiConfig {
     fn default() -> Self {
         Self {
+            provider: AiProviderKind::OpenAiCompatible,
             endpoint_url: "https://api.openai.com/v1".to_string(),
             model: "gpt-4o-mini".to_string(),
+            command: String::new(),
             enabled: false,
             tool_calling: ToolCallingSupport::Unknown,
             never_send_row_values: true,
@@ -211,8 +271,10 @@ mod tests {
     #[test]
     fn ai_config_default_matches_expected_values() {
         let config = AiConfig::default();
+        assert_eq!(config.provider, AiProviderKind::OpenAiCompatible);
         assert_eq!(config.endpoint_url, "https://api.openai.com/v1");
         assert_eq!(config.model, "gpt-4o-mini");
+        assert_eq!(config.command, "");
         assert!(!config.enabled);
         assert_eq!(config.tool_calling, ToolCallingSupport::Unknown);
         assert!(config.never_send_row_values);
@@ -222,8 +284,10 @@ mod tests {
     #[test]
     fn ai_config_serde_roundtrip() {
         let config = AiConfig {
+            provider: AiProviderKind::Codex,
             endpoint_url: "http://localhost:11434/v1".to_string(),
             model: "llama3.2".to_string(),
+            command: "codex".to_string(),
             enabled: true,
             tool_calling: ToolCallingSupport::Native,
             never_send_row_values: true,
@@ -234,6 +298,7 @@ mod tests {
         assert_eq!(parsed, config);
         assert!(!json.contains("api_key"));
         let value = serde_json::to_value(&config).unwrap();
+        assert_eq!(value["provider"], "codex");
         assert_eq!(value["tool_calling"], "native");
         assert_eq!(value["never_send_row_values"], true);
         assert_eq!(value["save_history"], false);
@@ -243,8 +308,10 @@ mod tests {
     fn ai_config_deserializes_with_defaults_for_missing_fields() {
         let parsed: AiConfig = serde_json::from_str(r#"{"enabled": true}"#).unwrap();
         assert!(parsed.enabled);
+        assert_eq!(parsed.provider, AiProviderKind::OpenAiCompatible);
         assert_eq!(parsed.endpoint_url, "https://api.openai.com/v1");
         assert_eq!(parsed.model, "gpt-4o-mini");
+        assert_eq!(parsed.command, "");
         assert_eq!(parsed.tool_calling, ToolCallingSupport::Unknown);
         assert!(parsed.never_send_row_values);
         assert!(parsed.save_history);

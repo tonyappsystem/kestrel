@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verifies that no banned TLS crate is reachable from the workspace dependency graph.
 #
-# Kestrel standardizes on rustls with the ring backend. Linking OpenSSL, native-tls or AWS-LC
+# Anvil standardizes on rustls with the ring backend. Linking OpenSSL, native-tls or AWS-LC
 # would pull a second TLS implementation (and a system dependency) into the binary, so this guard
 # runs in CI and before releases.
 #

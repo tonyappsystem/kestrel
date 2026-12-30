@@ -1,11 +1,11 @@
 //! SQL proposal card with verification state and safe actions.
 
+use anvil_core::{SqlProposal, SqlVerification};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::tag::{Tag, TagVariant};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{SqlProposal, SqlVerification};
 
 use super::CopilotPanel;
 use super::model::CopilotEvent;

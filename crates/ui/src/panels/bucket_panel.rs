@@ -1,4 +1,4 @@
-//! MinIO / S3 bucket browser with prefix navigation, uploads and a preview pane.
+//! S3 bucket browser with prefix navigation, uploads and a preview pane.
 //!
 //! The panel talks to the [`ObjectStorageProvider`] capability of the shared session, so it never
 //! links an S3 SDK. Listings are virtualized and paged; prefixes are folders that navigate into
@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use anvil_core::{
+    AgentFocus, ConnectionProfile, CoreError, CoreResult, ObjectData, ObjectEntry, ServiceKind,
+};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel as DockPanel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -21,9 +24,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{
-    AgentFocus, ConnectionProfile, CoreError, CoreResult, ObjectData, ObjectEntry, ServiceKind,
-};
 use uuid::Uuid;
 
 use crate::connection_color;
@@ -3417,7 +3417,7 @@ impl BucketPanel {
 
 /// Service kinds served by [`BucketPanel`].
 pub fn is_bucket_kind(kind: ServiceKind) -> bool {
-    kind == ServiceKind::Minio
+    kind == ServiceKind::S3
 }
 
 #[cfg(test)]
@@ -3428,8 +3428,8 @@ mod tests {
         is_bucket_kind, matches_bucket_filter, parent_prefix, parse_delimited_table,
         preview_from_object, short_key,
     };
+    use anvil_core::{ObjectData, ServiceKind};
     use gpui_kit::{ImageFormat, px};
-    use kestrel_core::{ObjectData, ServiceKind};
 
     #[test]
     fn image_formats_are_detected_from_extension_and_content_type() {
@@ -3509,9 +3509,9 @@ mod tests {
 
     #[test]
     fn only_minio_uses_the_bucket_panel() {
-        assert!(is_bucket_kind(ServiceKind::Minio));
+        assert!(is_bucket_kind(ServiceKind::S3));
         for kind in ServiceKind::ALL {
-            if kind != ServiceKind::Minio {
+            if kind != ServiceKind::S3 {
                 assert!(
                     !is_bucket_kind(kind),
                     "{kind:?} must not use the bucket panel"
@@ -3851,16 +3851,16 @@ mod panel_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
+    use anvil_core::{
+        AuthMethod, ConnectionProfile, ConnectionProvider, CoreResult, Environment, ObjectData,
+        ObjectEntry, ObjectStorageProvider, ProviderFactory, SecretKey, SecretStore, ServiceKind,
+    };
     use async_trait::async_trait;
     use gpui_kit::component::Root;
     use gpui_kit::component::dock::BasePanel as _;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{
         AppContext as _, Entity, ScrollDelta, TestAppContext, VisualTestContext, point, px,
-    };
-    use kestrel_core::{
-        AuthMethod, ConnectionProfile, ConnectionProvider, CoreResult, Environment, ObjectData,
-        ObjectEntry, ObjectStorageProvider, ProviderFactory, SecretKey, SecretStore, ServiceKind,
     };
     use uuid::Uuid;
 
@@ -3948,7 +3948,7 @@ mod panel_tests {
         }
 
         fn kind(&self) -> ServiceKind {
-            ServiceKind::Minio
+            ServiceKind::S3
         }
 
         fn read_only(&self) -> bool {
@@ -4132,7 +4132,7 @@ mod panel_tests {
     #[async_trait]
     impl ProviderFactory for FakeStoreFactory {
         fn kind(&self) -> ServiceKind {
-            ServiceKind::Minio
+            ServiceKind::S3
         }
 
         async fn connect(
@@ -4155,7 +4155,7 @@ mod panel_tests {
     fn profile() -> ConnectionProfile {
         ConnectionProfile::new(
             "objects",
-            ServiceKind::Minio,
+            ServiceKind::S3,
             Environment::Dev,
             "127.0.0.1",
             AuthMethod::Credentials {

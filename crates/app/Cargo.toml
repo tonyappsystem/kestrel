@@ -1,26 +1,43 @@
 [package]
-name = "kestrel"
+name = "anvil"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "kestrel"
+name = "anvil"
 path = "src/main.rs"
 
+[features]
+default = ["provider-mssql","provider-postgres","provider-redis","provider-rabbitmq","provider-s3","provider-mongodb","provider-sqlite","provider-csv","provider-nats","provider-mqtt","provider-firebird","copilot"]
+copilot = ["dep:anvil-ai"]
+provider-mssql = ["dep:anvil-provider-mssql"]
+provider-postgres = ["dep:anvil-provider-postgres"]
+provider-redis = ["dep:anvil-provider-redis"]
+provider-rabbitmq = ["dep:anvil-provider-rabbitmq"]
+provider-s3 = ["dep:anvil-provider-s3"]
+provider-mongodb = ["dep:anvil-provider-mongodb"]
+provider-sqlite = ["dep:anvil-provider-sqlite"]
+provider-csv = ["dep:anvil-provider-csv"]
+provider-nats = ["dep:anvil-provider-nats"]
+provider-mqtt = ["dep:anvil-provider-mqtt"]
+provider-firebird = ["dep:anvil-provider-firebird"]
+
 [dependencies]
-kestrel-core.workspace = true
-kestrel-ui.workspace = true
-kestrel-ai.workspace = true
-kestrel-terminal.workspace = true
-kestrel-provider-postgres.workspace = true
-kestrel-provider-mssql.workspace = true
-kestrel-provider-kubernetes.workspace = true
-kestrel-provider-redis.workspace = true
-kestrel-provider-rabbitmq.workspace = true
-kestrel-provider-minio.workspace = true
-kestrel-provider-jenkins.workspace = true
-kestrel-provider-mongodb.workspace = true
+anvil-core.workspace = true
+anvil-ui.workspace = true
+anvil-ai = { workspace = true, optional = true }
+anvil-provider-mssql = { workspace = true, optional = true }
+anvil-provider-postgres = { workspace = true, optional = true }
+anvil-provider-redis = { workspace = true, optional = true }
+anvil-provider-rabbitmq = { workspace = true, optional = true }
+anvil-provider-s3 = { workspace = true, optional = true }
+anvil-provider-mongodb = { workspace = true, optional = true }
+anvil-provider-sqlite = { workspace = true, optional = true }
+anvil-provider-csv = { workspace = true, optional = true }
+anvil-provider-nats = { workspace = true, optional = true }
+anvil-provider-mqtt = { workspace = true, optional = true }
+anvil-provider-firebird = { workspace = true, optional = true }
 gpui-kit.workspace = true
 async-trait.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "sync", "macros"] }

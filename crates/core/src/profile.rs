@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{CoreError, CoreResult};
+pub use crate::service::{AuthKind, ServiceKind};
 
 /// Schema version written next to the persisted profile list.
 pub const PROFILE_SCHEMA_VERSION: u32 = 1;
@@ -85,136 +86,6 @@ impl fmt::Display for TlsMode {
     }
 }
 
-/// Kinds of infrastructure service Kestrel can connect to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ServiceKind {
-    /// PostgreSQL.
-    Postgres,
-    /// Microsoft SQL Server.
-    Mssql,
-    /// Kubernetes / Rancher cluster.
-    Kubernetes,
-    /// Redis.
-    Redis,
-    /// RabbitMQ management API.
-    RabbitMq,
-    /// MinIO (S3 compatible object storage).
-    Minio,
-    /// Jenkins CI.
-    Jenkins,
-    /// MongoDB document database.
-    MongoDb,
-}
-
-impl ServiceKind {
-    /// Every supported service kind.
-    pub const ALL: [Self; 8] = [
-        Self::Postgres,
-        Self::Mssql,
-        Self::Kubernetes,
-        Self::Redis,
-        Self::RabbitMq,
-        Self::Minio,
-        Self::Jenkins,
-        Self::MongoDb,
-    ];
-
-    /// Human readable label used by the UI.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Postgres => "PostgreSQL",
-            Self::Mssql => "MSSQL",
-            Self::Kubernetes => "Kubernetes",
-            Self::Redis => "Redis",
-            Self::RabbitMq => "RabbitMQ",
-            Self::Minio => "MinIO",
-            Self::Jenkins => "Jenkins",
-            Self::MongoDb => "MongoDB",
-        }
-    }
-
-    /// Default network port for the service, if it has one.
-    pub fn default_port(self) -> Option<u16> {
-        match self {
-            Self::Postgres => Some(5432),
-            Self::Mssql => Some(1433),
-            Self::Kubernetes => None,
-            Self::Redis => Some(6379),
-            Self::RabbitMq => Some(15672),
-            Self::Minio => Some(9000),
-            Self::Jenkins => Some(8080),
-            Self::MongoDb => Some(27017),
-        }
-    }
-
-    /// Whether profiles of this kind honor [`TlsMode`].
-    ///
-    /// The other services either speak plaintext by design (Redis, RabbitMQ, MinIO) or use their
-    /// own transport (Kubernetes, Jenkins), so the field is ignored for them.
-    pub fn supports_tls_mode(&self) -> bool {
-        matches!(*self, Self::Postgres | Self::Mssql | Self::MongoDb)
-    }
-
-    /// Whether a credentials profile may omit the username.
-    ///
-    /// Redis ACL users may be password-only and MongoDB supports unauthenticated connections and
-    /// mechanisms where the username is optional, so both accept an empty username.
-    pub fn allows_empty_username(self) -> bool {
-        matches!(self, Self::Redis | Self::MongoDb)
-    }
-
-    /// Authentication methods this service kind accepts.
-    pub fn supported_auth(self) -> &'static [AuthKind] {
-        match self {
-            Self::Postgres => &[AuthKind::Credentials],
-            Self::Mssql => &[AuthKind::WindowsAuth, AuthKind::Credentials],
-            Self::Kubernetes => &[AuthKind::Kubeconfig, AuthKind::ApiToken],
-            Self::Redis => &[AuthKind::Credentials],
-            Self::RabbitMq => &[AuthKind::Credentials],
-            Self::Minio => &[AuthKind::Credentials],
-            Self::Jenkins => &[AuthKind::ApiToken],
-            Self::MongoDb => &[AuthKind::Credentials],
-        }
-    }
-}
-
-impl fmt::Display for ServiceKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.label())
-    }
-}
-
-/// Discriminant of [`AuthMethod`], used for validation and UI selection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AuthKind {
-    /// Windows integrated authentication (SSPI/NTLM).
-    WindowsAuth,
-    /// Use an existing kubeconfig file/context.
-    Kubeconfig,
-    /// Bearer/API token, optionally paired with a username.
-    ApiToken,
-    /// Username and password.
-    Credentials,
-}
-
-impl AuthKind {
-    /// Human readable label used by the UI.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::WindowsAuth => "Windows Authentication",
-            Self::Kubeconfig => "Kubeconfig",
-            Self::ApiToken => "API Token",
-            Self::Credentials => "Username & Password",
-        }
-    }
-}
-
-impl fmt::Display for AuthKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.label())
-    }
-}
-
 /// Identifier of a secret stored in the OS keyring.
 ///
 /// This is a *key*, never the secret itself, so it is safe to serialize next to the profile.
@@ -251,16 +122,11 @@ impl fmt::Display for SecretKey {
 pub enum AuthMethod {
     /// Windows integrated authentication (MSSQL SSPI).
     WindowsAuth,
-    /// Use an existing kubeconfig file and context.
-    Kubeconfig {
-        /// Optional explicit path; `None` means `~/.kube/config`.
-        path: Option<String>,
-        /// Kubeconfig context name.
-        context: String,
-    },
-    /// Bearer/API token, optionally paired with a username (Jenkins uses both).
+    /// No credentials (local files, anonymous or unauthenticated services).
+    None,
+    /// Bearer/API token, optionally paired with a username (some services use both).
     ApiToken {
-        /// Optional username (required by Jenkins Basic Auth).
+        /// Optional username (required by some Basic Auth services).
         username: Option<String>,
         /// Keyring entry holding the token.
         secret_key: SecretKey,
@@ -279,7 +145,7 @@ impl AuthMethod {
     pub fn kind(&self) -> AuthKind {
         match self {
             Self::WindowsAuth => AuthKind::WindowsAuth,
-            Self::Kubeconfig { .. } => AuthKind::Kubeconfig,
+            Self::None => AuthKind::None,
             Self::ApiToken { .. } => AuthKind::ApiToken,
             Self::Credentials { .. } => AuthKind::Credentials,
         }
@@ -288,7 +154,7 @@ impl AuthMethod {
     /// Keyring entry holding the secret, if this method uses one.
     pub fn secret_key(&self) -> Option<&SecretKey> {
         match self {
-            Self::WindowsAuth | Self::Kubeconfig { .. } => None,
+            Self::WindowsAuth | Self::None => None,
             Self::ApiToken { secret_key, .. } | Self::Credentials { secret_key, .. } => {
                 Some(secret_key)
             }
@@ -342,6 +208,31 @@ impl ConnectionColor {
     }
 }
 
+/// SSH tunnel auth.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SshAuth {
+    /// Password auth (secret in keyring).
+    Password { secret_key: SecretKey },
+    /// Private key auth.
+    PrivateKey {
+        path: String,
+        passphrase_key: Option<SecretKey>,
+    },
+}
+
+/// SSH tunnel config for a connection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SshTunnelConfig {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub auth: SshAuth,
+    /// Optional local bind port; 0/None = auto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_port: Option<u16>,
+}
+
 /// Persisted description of a connection. Contains no secret material.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectionProfile {
@@ -379,9 +270,27 @@ pub struct ConnectionProfile {
     /// Free-form tags for filtering.
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Optional custom label/badge shown on connection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Optional folder/group name shown in sidebar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// Optional folder icon name (lucide) or emoji.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_icon: Option<String>,
+    /// Optional folder badge label (e.g. PROD/DEV/READ ONLY).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_badge: Option<String>,
     /// Optional accent color used to visually group connections.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<ConnectionColor>,
+    /// Optional SSH tunnel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_tunnel: Option<SshTunnelConfig>,
+    /// Optional Firebird client/version hint (e.g. "2.5", "3.0", "4.0", "5.0").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firebird_client: Option<String>,
 }
 
 impl ConnectionProfile {
@@ -407,7 +316,13 @@ impl ConnectionProfile {
             auth,
             tls: TlsMode::Prefer,
             tags: Vec::new(),
+            label: None,
+            folder: None,
+            folder_icon: None,
+            folder_badge: None,
             color: None,
+            ssh_tunnel: None,
+            firebird_client: None,
         }
     }
 
@@ -419,11 +334,18 @@ impl ConnectionProfile {
             ));
         }
 
-        let uses_kubeconfig = matches!(self.auth, AuthMethod::Kubeconfig { .. });
-        if !uses_kubeconfig && self.host.trim().is_empty() {
-            return Err(CoreError::InvalidProfile(
-                "host must not be empty".to_string(),
-            ));
+        if self.host.trim().is_empty() {
+            let allow_empty_host = matches!(self.kind, ServiceKind::Firebird)
+                && self
+                    .database
+                    .as_deref()
+                    .map(str::trim)
+                    .is_some_and(|v| !v.is_empty());
+            if !allow_empty_host {
+                return Err(CoreError::InvalidProfile(
+                    "host must not be empty".to_string(),
+                ));
+            }
         }
 
         if !self.kind.supported_auth().contains(&self.auth.kind()) {
@@ -447,26 +369,8 @@ impl ConnectionProfile {
             })?;
         }
 
-        // Kubernetes API tokens are bearer credentials: sending one over plaintext would leak it
-        // to anyone on the path and lets a man-in-the-middle impersonate the API server.
-        if self.kind == ServiceKind::Kubernetes
-            && matches!(self.auth, AuthMethod::ApiToken { .. })
-            && self.tls == TlsMode::Disable
-        {
-            return Err(CoreError::InvalidProfile(
-                "Kubernetes API token authentication requires TLS".to_string(),
-            ));
-        }
-
         match &self.auth {
-            AuthMethod::WindowsAuth | AuthMethod::ApiToken { .. } => {}
-            AuthMethod::Kubeconfig { context, .. } => {
-                if context.trim().is_empty() {
-                    return Err(CoreError::InvalidProfile(
-                        "kubeconfig context must not be empty".to_string(),
-                    ));
-                }
-            }
+            AuthMethod::WindowsAuth | AuthMethod::None | AuthMethod::ApiToken { .. } => {}
             AuthMethod::Credentials { username, .. } => {
                 // Redis ACL users may be password-only (the implicit "default" user) and MongoDB
                 // permits empty usernames for unauthenticated connections, so an empty username
@@ -563,50 +467,6 @@ mod tests {
     }
 
     #[test]
-    fn service_kinds_expose_ports_and_auth() {
-        assert_eq!(ServiceKind::ALL.len(), 8);
-        assert_eq!(ServiceKind::Postgres.default_port(), Some(5432));
-        assert_eq!(ServiceKind::Mssql.default_port(), Some(1433));
-        assert_eq!(ServiceKind::Kubernetes.default_port(), None);
-        assert_eq!(ServiceKind::Redis.default_port(), Some(6379));
-        assert_eq!(ServiceKind::RabbitMq.default_port(), Some(15672));
-        assert_eq!(ServiceKind::Minio.default_port(), Some(9000));
-        assert_eq!(ServiceKind::Jenkins.default_port(), Some(8080));
-        assert_eq!(ServiceKind::MongoDb.default_port(), Some(27017));
-        assert_eq!(ServiceKind::MongoDb.label(), "MongoDB");
-
-        assert_eq!(
-            ServiceKind::Postgres.supported_auth(),
-            &[AuthKind::Credentials]
-        );
-        assert_eq!(
-            ServiceKind::Mssql.supported_auth(),
-            &[AuthKind::WindowsAuth, AuthKind::Credentials]
-        );
-        assert_eq!(
-            ServiceKind::Kubernetes.supported_auth(),
-            &[AuthKind::Kubeconfig, AuthKind::ApiToken]
-        );
-        assert_eq!(ServiceKind::Jenkins.supported_auth(), &[AuthKind::ApiToken]);
-        assert_eq!(
-            ServiceKind::Redis.supported_auth(),
-            &[AuthKind::Credentials]
-        );
-        assert_eq!(
-            ServiceKind::RabbitMq.supported_auth(),
-            &[AuthKind::Credentials]
-        );
-        assert_eq!(
-            ServiceKind::Minio.supported_auth(),
-            &[AuthKind::Credentials]
-        );
-        assert_eq!(
-            ServiceKind::MongoDb.supported_auth(),
-            &[AuthKind::Credentials]
-        );
-    }
-
-    #[test]
     fn secret_key_is_scoped_to_profile() {
         let id = Uuid::new_v4();
         let key = SecretKey::for_profile(id);
@@ -617,15 +477,12 @@ mod tests {
     fn auth_method_kind_and_secret_accessors() {
         let key = SecretKey::for_profile(Uuid::new_v4());
 
-        assert_eq!(AuthMethod::WindowsAuth.kind(), AuthKind::WindowsAuth);
-        assert!(AuthMethod::WindowsAuth.secret_key().is_none());
+        assert_eq!(AuthMethod::None.kind(), AuthKind::None);
+        assert!(AuthMethod::None.secret_key().is_none());
 
-        let kubeconfig = AuthMethod::Kubeconfig {
-            path: None,
-            context: "minikube".to_string(),
-        };
-        assert_eq!(kubeconfig.kind(), AuthKind::Kubeconfig);
-        assert!(kubeconfig.secret_key().is_none());
+        let none = AuthMethod::None;
+        assert_eq!(none.kind(), AuthKind::None);
+        assert!(none.secret_key().is_none());
 
         let api_token = AuthMethod::ApiToken {
             username: Some("ci".to_string()),
@@ -637,34 +494,6 @@ mod tests {
         let credentials = credentials("app");
         assert_eq!(credentials.kind(), AuthKind::Credentials);
         assert!(credentials.secret_key().is_some());
-    }
-
-    #[test]
-    fn auth_method_serializes_with_type_tag() {
-        let key = SecretKey::for_profile(Uuid::nil());
-        let auth = AuthMethod::Credentials {
-            username: "app".to_string(),
-            secret_key: key.clone(),
-        };
-        let json = serde_json::to_value(&auth).unwrap();
-        assert_eq!(json["type"], "credentials");
-        assert_eq!(json["username"], "app");
-        assert_eq!(json["secret_key"], key.as_str());
-
-        let kube = AuthMethod::Kubeconfig {
-            path: Some("/tmp/config".to_string()),
-            context: "ctx".to_string(),
-        };
-        let json = serde_json::to_value(&kube).unwrap();
-        assert_eq!(json["type"], "kubeconfig");
-        assert_eq!(json["path"], "/tmp/config");
-        assert_eq!(json["context"], "ctx");
-
-        let windows: AuthMethod = serde_json::from_value(serde_json::json!({
-            "type": "windows_auth"
-        }))
-        .unwrap();
-        assert_eq!(windows, AuthMethod::WindowsAuth);
     }
 
     #[test]
@@ -701,45 +530,12 @@ mod tests {
     }
 
     #[test]
-    fn validate_allows_kubeconfig_without_host() {
-        let profile = ConnectionProfile::new(
-            "cluster",
-            ServiceKind::Kubernetes,
-            Environment::Dev,
-            "",
-            AuthMethod::Kubeconfig {
-                path: None,
-                context: "minikube".to_string(),
-            },
-        );
-        assert!(profile.validate().is_ok());
-    }
-
-    #[test]
-    fn validate_requires_kubeconfig_context() {
-        let profile = ConnectionProfile::new(
-            "cluster",
-            ServiceKind::Kubernetes,
-            Environment::Dev,
-            "",
-            AuthMethod::Kubeconfig {
-                path: None,
-                context: "   ".to_string(),
-            },
-        );
-        assert!(matches!(
-            profile.validate(),
-            Err(CoreError::InvalidProfile(_))
-        ));
-    }
-
-    #[test]
     fn validate_rejects_unsupported_auth_for_kind() {
         let profile = ConnectionProfile::new(
-            "k8s with password",
-            ServiceKind::Kubernetes,
+            "ci with password",
+            ServiceKind::S3,
             Environment::Dev,
-            "https://rancher.internal",
+            "https://ci.internal",
             credentials("app"),
         );
         assert!(matches!(
@@ -774,24 +570,12 @@ mod tests {
     }
 
     #[test]
-    fn validate_allows_windows_auth_for_mssql() {
-        let profile = ConnectionProfile::new(
-            "sql",
-            ServiceKind::Mssql,
-            Environment::Test,
-            "sql.internal",
-            AuthMethod::WindowsAuth,
-        );
-        assert!(profile.validate().is_ok());
-    }
-
-    #[test]
     fn validate_allows_api_token_without_username() {
         let profile = ConnectionProfile::new(
             "ci",
-            ServiceKind::Jenkins,
+            ServiceKind::S3,
             Environment::Dev,
-            "https://jenkins.internal",
+            "https://ci.internal",
             AuthMethod::ApiToken {
                 username: None,
                 secret_key: SecretKey::for_profile(Uuid::new_v4()),
@@ -914,13 +698,14 @@ mod tests {
     #[test]
     fn tls_support_is_limited_to_database_kinds() {
         assert!(ServiceKind::Postgres.supports_tls_mode());
-        assert!(ServiceKind::Mssql.supports_tls_mode());
+        assert!(ServiceKind::Postgres.supports_tls_mode());
         assert!(ServiceKind::MongoDb.supports_tls_mode());
-        assert!(!ServiceKind::Kubernetes.supports_tls_mode());
+        assert!(!ServiceKind::Sqlite.supports_tls_mode());
+        assert!(!ServiceKind::Nats.supports_tls_mode());
         assert!(!ServiceKind::Redis.supports_tls_mode());
         assert!(!ServiceKind::RabbitMq.supports_tls_mode());
-        assert!(!ServiceKind::Minio.supports_tls_mode());
-        assert!(!ServiceKind::Jenkins.supports_tls_mode());
+        assert!(!ServiceKind::S3.supports_tls_mode());
+        assert!(!ServiceKind::S3.supports_tls_mode());
     }
 
     #[test]
@@ -928,7 +713,16 @@ mod tests {
         for kind in ServiceKind::ALL {
             assert_eq!(
                 kind.allows_empty_username(),
-                matches!(kind, ServiceKind::Redis | ServiceKind::MongoDb),
+                matches!(
+                    kind,
+                    ServiceKind::Redis
+                        | ServiceKind::MongoDb
+                        | ServiceKind::Sqlite
+                        | ServiceKind::Csv
+                        | ServiceKind::Nats
+                        | ServiceKind::Mqtt
+                        | ServiceKind::S3
+                ),
                 "{kind:?}"
             );
         }
@@ -970,60 +764,6 @@ mod tests {
             listed_back.visible_databases,
             Some(vec!["a".to_string(), "b".to_string()])
         );
-    }
-
-    #[test]
-    fn validate_rejects_tls_disable_for_kubernetes_api_token() {
-        let mut profile = ConnectionProfile::new(
-            "rancher",
-            ServiceKind::Kubernetes,
-            Environment::Dev,
-            "https://rancher.internal",
-            AuthMethod::ApiToken {
-                username: None,
-                secret_key: SecretKey::for_profile(Uuid::new_v4()),
-            },
-        );
-        profile.tls = TlsMode::Disable;
-        assert!(matches!(
-            profile.validate(),
-            Err(CoreError::InvalidProfile(_))
-        ));
-
-        for mode in [TlsMode::Prefer, TlsMode::Require, TlsMode::VerifyFull] {
-            profile.tls = mode;
-            assert!(profile.validate().is_ok(), "{mode:?} must be accepted");
-        }
-    }
-
-    #[test]
-    fn validate_allows_tls_disable_for_other_auth_and_kinds() {
-        let mut kubeconfig = ConnectionProfile::new(
-            "cluster",
-            ServiceKind::Kubernetes,
-            Environment::Dev,
-            "",
-            AuthMethod::Kubeconfig {
-                path: None,
-                context: "minikube".to_string(),
-            },
-        );
-        kubeconfig.tls = TlsMode::Disable;
-        assert!(kubeconfig.validate().is_ok());
-
-        let mut postgres = postgres_profile();
-        postgres.tls = TlsMode::Disable;
-        assert!(postgres.validate().is_ok());
-
-        let mut mssql = ConnectionProfile::new(
-            "sql",
-            ServiceKind::Mssql,
-            Environment::Dev,
-            "sql.internal",
-            AuthMethod::WindowsAuth,
-        );
-        mssql.tls = TlsMode::Disable;
-        assert!(mssql.validate().is_ok());
     }
 
     #[test]

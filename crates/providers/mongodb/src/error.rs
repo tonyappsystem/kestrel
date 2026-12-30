@@ -1,6 +1,6 @@
 //! Mapping of `mongodb` driver errors into [`CoreError`] and redaction of connection URIs.
 
-use kestrel_core::CoreError;
+use anvil_core::CoreError;
 use mongodb::error::{Error, ErrorKind, WriteFailure};
 
 /// Extracts the server error code from a driver error, when one is present.
@@ -21,7 +21,7 @@ pub(crate) fn server_code(error: &Error) -> Option<i32> {
     }
 }
 
-/// Maps a `mongodb` driver error into a Kestrel [`CoreError`].
+/// Maps a `mongodb` driver error into a Anvil [`CoreError`].
 ///
 /// Any MongoDB URI embedded in the message is removed before it is returned so credentials and
 /// host lists are never echoed back through the UI or logs.

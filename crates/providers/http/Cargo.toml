@@ -1,11 +1,11 @@
 [package]
-name = "kestrel-provider-http"
+name = "anvil-provider-http"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-kestrel-core.workspace = true
+anvil-core.workspace = true
 # TLS rule: rustls with the ring backend. Never bump to reqwest 0.13, which pulls aws-lc-rs, and
 # never re-declare reqwest features in provider crates: they depend on this crate and use the
 # re-exported `reqwest` module instead.

@@ -10,6 +10,10 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use anvil_core::{
+    ConnectionProfile, DiagramColumn, DiagramRelation, DiagramSchema, DiagramScope, DiagramTable,
+    Environment, MAX_DIAGRAM_TABLES, SqlProvider, TableId,
+};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel as DockPanel, PanelEvent, TitleStyle};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -19,10 +23,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{
-    ConnectionProfile, DiagramColumn, DiagramRelation, DiagramSchema, DiagramScope, DiagramTable,
-    Environment, MAX_DIAGRAM_TABLES, SqlProvider, TableId,
-};
 use uuid::Uuid;
 
 use crate::connection_color;
@@ -2022,18 +2022,18 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use async_trait::async_trait;
-    use gpui_kit::component::Root;
-    use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{
-        AppContext as _, Bounds, Entity, ScrollDelta, TestAppContext, VisualTestContext, point, px,
-    };
-    use kestrel_core::{
+    use anvil_core::{
         AuthMethod, ColumnMeta, ConnectionColor, ConnectionProfile, ConnectionProvider, CoreResult,
         DiagramColumn, DiagramRelation, DiagramSchema, DiagramScope, DiagramTable, Environment,
         InMemoryProfileStore, InMemorySecretStore, ProfileService, ProviderFactory,
         ProviderRegistry, QueryRequest, SecretKey, SecretStore, ServiceKind, SqlProvider, TableId,
         TableRef, TabularResult,
+    };
+    use async_trait::async_trait;
+    use gpui_kit::component::Root;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{
+        AppContext as _, Bounds, Entity, ScrollDelta, TestAppContext, VisualTestContext, point, px,
     };
     use uuid::Uuid;
 
@@ -2179,12 +2179,12 @@ mod tests {
             Environment::Dev,
             "127.0.0.1",
             AuthMethod::Credentials {
-                username: "kestrel".to_string(),
+                username: "anvil".to_string(),
                 secret_key: SecretKey::for_profile(Uuid::nil()),
             },
         );
         profile.auth = AuthMethod::Credentials {
-            username: "kestrel".to_string(),
+            username: "anvil".to_string(),
             secret_key: SecretKey::for_profile(profile.id),
         };
         profile.database = Some("postgres".to_string());

@@ -1,11 +1,11 @@
 [package]
-name = "kestrel-provider-postgres"
+name = "anvil-provider-postgres"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-kestrel-core.workspace = true
+anvil-core.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "time", "sync"] }
 tokio-util.workspace = true
 async-trait.workspace = true

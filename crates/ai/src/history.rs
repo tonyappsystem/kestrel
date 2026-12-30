@@ -4,8 +4,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use anvil_core::{CoreError, CoreResult, Environment, SavedCopilotConversation};
 use directories::ProjectDirs;
-use kestrel_core::{CoreError, CoreResult, Environment, SavedCopilotConversation};
 
 use crate::redact;
 
@@ -33,7 +33,7 @@ pub struct CopilotHistoryStore {
 impl CopilotHistoryStore {
     /// Opens `copilot_history.json` inside the platform configuration directory.
     pub fn open_default() -> Self {
-        let path = ProjectDirs::from("dev", "kestrel", "kestrel")
+        let path = ProjectDirs::from("dev", "anvil", "anvil")
             .map(|dirs| dirs.config_dir().join(COPILOT_HISTORY_FILE));
         if path.is_none() {
             tracing::warn!(
@@ -269,7 +269,7 @@ fn write_history_file(path: &Path, conversations: &[SavedCopilotConversation]) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::{ChatRole, Environment, SavedCopilotTurn};
+    use anvil_core::{ChatRole, Environment, SavedCopilotTurn};
 
     fn sample_turn(role: ChatRole, text: &str) -> SavedCopilotTurn {
         SavedCopilotTurn {
@@ -487,7 +487,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(COPILOT_HISTORY_FILE);
         let store = CopilotHistoryStore::with_path(&path);
-        let title = "Why can't I connect to postgres://kestrel_admin:S3cretPassw0rd@db/app";
+        let title = "Why can't I connect to postgres://anvil_admin:S3cretPassw0rd@db/app";
         let conversation = SavedCopilotConversation {
             id: "conv-title-secret".to_string(),
             environment: Environment::Dev,

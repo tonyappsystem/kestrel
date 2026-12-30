@@ -1,6 +1,6 @@
-//! Shared HTTP plumbing for Kestrel's management-API providers.
+//! Shared HTTP plumbing for Anvil's management-API providers.
 //!
-//! RabbitMQ, MinIO and Jenkins all talk to an HTTP management/REST API with optional Basic
+//! RabbitMQ and S3-compatible services talk to an HTTP management/REST API with optional Basic
 //! authentication. Keeping the `reqwest` dependency here means every provider links exactly one
 //! TLS stack (rustls with the `ring` backend) and never re-declares `reqwest` features itself:
 //! provider crates use the re-exported [`reqwest`] module.
@@ -20,7 +20,7 @@ use std::time::Duration;
 
 pub use reqwest;
 
-use kestrel_core::{AuthMethod, ConnectionProfile, CoreError, CoreResult, SecretStore};
+use anvil_core::{AuthMethod, ConnectionProfile, CoreError, CoreResult, SecretStore};
 
 /// Timeout applied while establishing the TCP/TLS connection.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -28,8 +28,8 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Timeout applied to a complete request/response exchange.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// `User-Agent` header sent by every Kestrel provider request.
-pub const USER_AGENT: &str = "kestrel/0.1.0";
+/// `User-Agent` header sent by every Anvil provider request.
+pub const USER_AGENT: &str = "anvil/0.1.0";
 
 /// Maximum number of response-body characters included in an error message.
 const MAX_ERROR_BODY_CHARS: usize = 240;
@@ -85,7 +85,7 @@ impl HttpTarget {
     /// The scheme is taken from `profile.host` when it starts with `http://` or `https://` and
     /// defaults to `http://` otherwise. A port written in `profile.host` wins; otherwise
     /// `profile.port` is used, falling back to the service kind's default port. Any base path
-    /// (for example Jenkins behind `/jenkins`) is preserved.
+    /// (for example a service behind a base path) is preserved.
     pub fn from_profile(
         profile: &ConnectionProfile,
         secrets: &dyn SecretStore,
@@ -166,7 +166,7 @@ pub fn build_client() -> CoreResult<reqwest::Client> {
 
 /// Builds an HTTP client with an in-memory cookie store.
 ///
-/// Jenkins CSRF protection binds the crumb to the `JSESSIONID` cookie issued by the crumb issuer;
+/// Some services bind a CSRF crumb to the `JSESSIONID` cookie issued by the crumb issuer;
 /// retrying the build request requires the client to retain and replay that cookie.
 pub fn build_client_with_cookies() -> CoreResult<reqwest::Client> {
     client_builder()
@@ -261,7 +261,9 @@ fn resolve_auth(
             username,
             secret_key,
         } => (username.clone().unwrap_or_default(), secret_key),
-        AuthMethod::WindowsAuth | AuthMethod::Kubeconfig { .. } => return Ok(None),
+        AuthMethod::WindowsAuth | AuthMethod::None => {
+            return Ok(None);
+        }
     };
 
     let password = secrets
@@ -319,7 +321,7 @@ fn body_snippet(body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::{Environment, InMemorySecretStore, SecretKey, ServiceKind};
+    use anvil_core::{Environment, InMemorySecretStore, SecretKey, ServiceKind};
     use uuid::Uuid;
 
     fn credentials_profile(kind: ServiceKind, host: &str) -> ConnectionProfile {
@@ -338,7 +340,7 @@ mod tests {
     fn token_profile(host: &str, username: Option<&str>) -> ConnectionProfile {
         ConnectionProfile::new(
             "ci",
-            ServiceKind::Jenkins,
+            ServiceKind::S3,
             Environment::Dev,
             host,
             AuthMethod::ApiToken {
@@ -376,17 +378,17 @@ mod tests {
     #[test]
     fn https_scheme_and_base_path_are_preserved() {
         let profile =
-            credentials_profile(ServiceKind::Jenkins, "https://jenkins.internal/jenkins/");
+            credentials_profile(ServiceKind::S3, "https://s3.internal/s3/");
         let secrets = store_for(&profile, "pw");
         let target = HttpTarget::from_profile(&profile, &secrets).unwrap();
 
-        assert_eq!(target.base_url, "https://jenkins.internal:8080/jenkins");
-        assert_eq!(target.host_header, "jenkins.internal:8080");
+        assert_eq!(target.base_url, "https://s3.internal:8080/s3");
+        assert_eq!(target.host_header, "s3.internal:8080");
     }
 
     #[test]
     fn custom_profile_port_is_applied() {
-        let mut profile = credentials_profile(ServiceKind::Minio, "minio.internal");
+        let mut profile = credentials_profile(ServiceKind::S3, "minio.internal");
         profile.port = Some(9443);
         let secrets = store_for(&profile, "pw");
         let target = HttpTarget::from_profile(&profile, &secrets).unwrap();
@@ -398,19 +400,19 @@ mod tests {
     #[test]
     fn explicit_port_in_host_wins_over_the_profile_port() {
         let mut profile =
-            credentials_profile(ServiceKind::Jenkins, "https://jenkins.internal:443/jenkins");
+            credentials_profile(ServiceKind::S3, "https://s3.internal:443/s3");
         profile.port = Some(8080);
         let secrets = store_for(&profile, "pw");
         let target = HttpTarget::from_profile(&profile, &secrets).unwrap();
 
-        assert_eq!(target.base_url, "https://jenkins.internal/jenkins");
+        assert_eq!(target.base_url, "https://s3.internal/s3");
         // 443 is the default HTTPS port, so the Host header omits it.
-        assert_eq!(target.host_header, "jenkins.internal");
+        assert_eq!(target.host_header, "s3.internal");
     }
 
     #[test]
     fn default_scheme_port_is_omitted_from_the_base_url_and_host_header() {
-        let mut profile = credentials_profile(ServiceKind::Minio, "http://minio.internal");
+        let mut profile = credentials_profile(ServiceKind::S3, "http://minio.internal");
         profile.port = Some(80);
         let secrets = store_for(&profile, "pw");
         let target = HttpTarget::from_profile(&profile, &secrets).unwrap();
@@ -421,7 +423,7 @@ mod tests {
 
     #[test]
     fn https_default_port_443_is_omitted_from_the_base_url() {
-        let mut profile = credentials_profile(ServiceKind::Minio, "https://s3api.example.com");
+        let mut profile = credentials_profile(ServiceKind::S3, "https://s3api.example.com");
         profile.port = Some(443);
         let secrets = store_for(&profile, "pw");
         let target = HttpTarget::from_profile(&profile, &secrets).unwrap();
@@ -444,7 +446,7 @@ mod tests {
         ];
 
         for (host, port, expected) in cases {
-            let mut profile = credentials_profile(ServiceKind::Minio, host);
+            let mut profile = credentials_profile(ServiceKind::S3, host);
             profile.port = port;
             let secrets = store_for(&profile, "pw");
             let target = HttpTarget::from_profile(&profile, &secrets).unwrap();
@@ -459,7 +461,7 @@ mod tests {
 
     #[test]
     fn missing_port_falls_back_to_the_service_default() {
-        let mut profile = credentials_profile(ServiceKind::Minio, "minio.internal");
+        let mut profile = credentials_profile(ServiceKind::S3, "minio.internal");
         profile.port = None;
         let secrets = store_for(&profile, "pw");
         let target = HttpTarget::from_profile(&profile, &secrets).unwrap();
@@ -470,7 +472,7 @@ mod tests {
 
     #[test]
     fn trailing_slashes_are_stripped() {
-        let profile = credentials_profile(ServiceKind::Minio, "http://minio.internal/");
+        let profile = credentials_profile(ServiceKind::S3, "http://minio.internal/");
         let secrets = store_for(&profile, "pw");
         let target = HttpTarget::from_profile(&profile, &secrets).unwrap();
 
@@ -479,7 +481,7 @@ mod tests {
 
     #[test]
     fn ipv6_hosts_keep_their_brackets() {
-        let mut profile = credentials_profile(ServiceKind::Minio, "[::1]");
+        let mut profile = credentials_profile(ServiceKind::S3, "[::1]");
         profile.port = None;
         let secrets = store_for(&profile, "pw");
         let target = HttpTarget::from_profile(&profile, &secrets).unwrap();
@@ -490,12 +492,12 @@ mod tests {
 
     #[test]
     fn api_token_auth_uses_the_optional_username() {
-        let profile = token_profile("https://jenkins.internal", Some("ci"));
+        let profile = token_profile("https://s3.internal", Some("ci"));
         let secrets = store_for(&profile, "token");
         let target = HttpTarget::from_profile(&profile, &secrets).unwrap();
         assert_eq!(target.auth, Some(HttpAuth::new("ci", "token")));
 
-        let anonymous = token_profile("https://jenkins.internal", None);
+        let anonymous = token_profile("https://s3.internal", None);
         let secrets = store_for(&anonymous, "token");
         let target = HttpTarget::from_profile(&anonymous, &secrets).unwrap();
         assert_eq!(target.auth, Some(HttpAuth::new("", "token")));
@@ -505,10 +507,10 @@ mod tests {
     fn non_http_auth_methods_need_no_secret() {
         let profile = ConnectionProfile::new(
             "sql",
-            ServiceKind::Mssql,
+            ServiceKind::Postgres,
             Environment::Dev,
             "sql.internal",
-            AuthMethod::WindowsAuth,
+            AuthMethod::None,
         );
         let secrets = InMemorySecretStore::new();
         let target = HttpTarget::from_profile(&profile, &secrets).unwrap();
@@ -517,7 +519,7 @@ mod tests {
 
     #[test]
     fn missing_secret_is_reported() {
-        let profile = credentials_profile(ServiceKind::Minio, "minio.internal");
+        let profile = credentials_profile(ServiceKind::S3, "minio.internal");
         let secrets = InMemorySecretStore::new();
         let err = HttpTarget::from_profile(&profile, &secrets).unwrap_err();
         assert!(matches!(err, CoreError::SecretNotFound(_)));
@@ -527,19 +529,19 @@ mod tests {
     fn invalid_hosts_are_rejected() {
         let secrets = InMemorySecretStore::new();
 
-        let empty = credentials_profile(ServiceKind::Minio, "   ");
+        let empty = credentials_profile(ServiceKind::S3, "   ");
         assert!(matches!(
             HttpTarget::from_profile(&empty, &secrets),
             Err(CoreError::InvalidProfile(_))
         ));
 
-        let unsupported = credentials_profile(ServiceKind::Minio, "ftp://minio.internal");
+        let unsupported = credentials_profile(ServiceKind::S3, "ftp://minio.internal");
         assert!(matches!(
             HttpTarget::from_profile(&unsupported, &secrets),
             Err(CoreError::InvalidProfile(_))
         ));
 
-        let scheme_only = credentials_profile(ServiceKind::Minio, "https://");
+        let scheme_only = credentials_profile(ServiceKind::S3, "https://");
         assert!(matches!(
             HttpTarget::from_profile(&scheme_only, &secrets),
             Err(CoreError::InvalidProfile(_))

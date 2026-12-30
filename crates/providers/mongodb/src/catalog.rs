@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
+use anvil_core::{CollectionIndexInfo, CollectionRef, CollectionType, CoreError, CoreResult};
 use futures_util::{StreamExt, TryStreamExt, stream};
-use kestrel_core::{CollectionIndexInfo, CollectionRef, CollectionType, CoreError, CoreResult};
 use mongodb::Client;
 use mongodb::bson::{Bson, Document, doc};
 

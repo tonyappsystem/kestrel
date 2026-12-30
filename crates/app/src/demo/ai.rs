@@ -1,15 +1,15 @@
-//! Offline demo AI assistant used by `KESTREL_DEMO=1`.
+//! Offline demo AI assistant used by `ANVIL_DEMO=1`.
 //!
 //! The demo assistant is deterministic and instant, so SQL generation/fix and log root cause
 //! analysis can be inspected without an API key or network access.
 
 use std::sync::Mutex;
 
-use async_trait::async_trait;
-use kestrel_core::{
+use anvil_core::{
     AiAssistant, AiConfig, CancellationToken, CoreError, CoreResult, LogAnalysisRequest,
     LogAnalysisResponse, SqlAssistMode, SqlAssistRequest, SqlAssistResponse,
 };
+use async_trait::async_trait;
 
 /// Deterministic in-process AI assistant for demo mode.
 pub struct DemoAiAssistant {
@@ -20,8 +20,8 @@ impl DemoAiAssistant {
     /// Creates an enabled demo assistant with a realistic-looking placeholder endpoint.
     pub fn new() -> Self {
         let config = AiConfig {
-            endpoint_url: "https://demo.kestrel.local/v1".to_string(),
-            model: "kestrel-demo".to_string(),
+            endpoint_url: "https://demo.anvil.local/v1".to_string(),
+            model: "anvil-demo".to_string(),
             enabled: true,
             ..AiConfig::default()
         };
@@ -265,7 +265,7 @@ impl AiAssistant for DemoAiAssistant {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::{Dialect, SqlAssistRequest};
+    use anvil_core::{Dialect, SqlAssistRequest};
 
     fn request(mode: SqlAssistMode, prompt: &str) -> SqlAssistRequest {
         SqlAssistRequest {

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kestrel_core::{
+use anvil_core::{
     ApprovalKind, CollectionType, DocumentFindRequest, DocumentPage, DocumentProvider, Environment,
 };
 use serde_json::Value;
@@ -24,7 +24,7 @@ const FORBIDDEN_OPERATORS: [&str; 3] = ["$where", "$function", "$accumulator"];
 const ALLOWED_PROJECTION_OPERATORS: [&str; 3] = ["$slice", "$elemMatch", "$meta"];
 
 async fn provider_for(
-    scoped: &kestrel_core::ScopedConnection,
+    scoped: &anvil_core::ScopedConnection,
     state: &Arc<ToolRunState>,
     cancel: &CancellationToken,
 ) -> Result<Arc<dyn DocumentProvider>, ToolError> {

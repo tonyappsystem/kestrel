@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use kestrel_core::{ApprovalDecision, ApprovalPreview, Evidence, SqlProposal};
+use anvil_core::{ApprovalDecision, ApprovalPreview, Evidence, SqlProposal};
 use tokio::sync::oneshot;
 use uuid::Uuid;
 

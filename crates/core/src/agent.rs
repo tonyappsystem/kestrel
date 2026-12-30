@@ -1,9 +1,9 @@
-//! Headless AI agent contract shared between the UI and `kestrel-ai`.
+//! Headless AI agent contract shared between the UI and `anvil-ai`.
 //!
 //! The agent is deliberately decoupled from GPUI and from any concrete provider: a run receives
 //! a strict single-environment [`AgentScope`] with alias-addressed connections, a policy, limits,
 //! and streams progress through [`AgentEvent`]. Concrete orchestration and tool execution live in
-//! `kestrel-ai`.
+//! `anvil-ai`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -135,7 +135,7 @@ pub enum AgentFocus {
         #[serde(default)]
         queue: Option<String>,
     },
-    /// The user is looking at a Kubernetes resource view.
+    /// The user is looking at a browsable resource view.
     Resource {
         /// Profile id of the focused connection.
         connection: Uuid,
@@ -279,7 +279,7 @@ pub struct AgentRequest {
 pub enum ApprovalKind {
     /// A row-returning `sql_probe` on a Prod connection.
     ProdSqlProbe,
-    /// Reading logs from a Prod connection (Kubernetes or Jenkins).
+    /// Reading logs from a Prod connection (CI/CD build logs).
     ProdLogs,
     /// Reading row/value data from a Prod connection (Redis value or S3 object text).
     ProdDataRead,

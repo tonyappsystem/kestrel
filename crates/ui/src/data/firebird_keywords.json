@@ -1,0 +1,7 @@
+{
+  "common": ["select","from","where","insert","update","delete","into","values","create","alter","drop","table","view","index","trigger","procedure","function","package","exception","generator","sequence","domain","role","user","grant","revoke","execute","block","returns","returning","as","begin","end","for","do","if","then","else","while","suspend","exit","declare","variable","default","not","null","primary","key","foreign","references","constraint","unique","check","on","cascade","set","order","by","group","having","union","all","distinct","join","left","right","inner","outer","full","cross","and","or","is","in","like","between","exists","case","when","cast","collate","character","set","merge","matching","recreate","active","inactive","before","after","position","computed","with","lock","transaction","commit","rollback","retain","snapshot","isolation","read","write","only","wait","nowait"],
+  "25": ["generator","plan"],
+  "30": ["boolean","sequence","identity","over","partition","row_number","rank","dense_rank","lead","lag","offset","fetch","rows","package","body","ddl","trigger","scroll","cursor","open","close","fetch"],
+  "40": ["decfloat","int128","time","timestamp","timezone","zone","local","without","binary","varbinary","crypt_hash","lz4","zstd","base64_encode","base64_decode","hex_encode","hex_decode","window","filter"],
+  "50": ["optimize","for","skip","locked","pubkey","dual","unlist","returning"]
+}

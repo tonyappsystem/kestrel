@@ -1,9 +1,10 @@
 //! Read-only inspector for SQL Server server and database principals.
 //!
 //! The dialog loads [`PrincipalDetails`] asynchronously through the session's
-//! [`SqlAdminProvider`](kestrel_core::SqlAdminProvider) and renders the principal attributes,
+//! [`SqlAdminProvider`](anvil_core::SqlAdminProvider) and renders the principal attributes,
 //! role memberships and direct permissions. It never mutates anything.
 
+use anvil_core::{AdminObjectKind, PrincipalDetails, PrincipalInfo, PrincipalPermission};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::{DialogClose, DialogFooter, DialogId};
 use gpui_kit::component::spinner::Spinner;
@@ -13,7 +14,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{AdminObjectKind, PrincipalDetails, PrincipalInfo, PrincipalPermission};
 use uuid::Uuid;
 
 use crate::connections::{ConnectionEvent, ConnectionManager, ConnectionStatus};
@@ -673,18 +673,18 @@ mod tests {
     use crate::runtime::TokioRuntime;
     use crate::state::AppServices;
     use crate::test_support::TestAiAssistant;
-    use async_trait::async_trait;
-    use gpui_kit::Styled as _;
-    use gpui_kit::component::Root;
-    use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext, div, px, size};
-    use kestrel_core::{
+    use anvil_core::{
         AdminObjectKind, AdminObjectList, AuthMethod, ConnectionProfile, ConnectionProvider,
         CoreError, CoreResult, Environment, InMemoryProfileStore, InMemorySecretStore,
         PrincipalDetails, PrincipalInfo, PrincipalPermission, ProfileService, ProviderFactory,
         ProviderRegistry, QueryRequest, SecretKey, SecretStore, ServiceKind, SqlAdminProvider,
         SqlProvider, TabularResult,
     };
+    use async_trait::async_trait;
+    use gpui_kit::Styled as _;
+    use gpui_kit::component::Root;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext, div, px, size};
     use std::cell::RefCell;
     use std::rc::Rc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -765,14 +765,14 @@ mod tests {
         async fn list_tables(
             &self,
             _schema: Option<&str>,
-        ) -> CoreResult<Vec<kestrel_core::TableRef>> {
+        ) -> CoreResult<Vec<anvil_core::TableRef>> {
             Ok(Vec::new())
         }
 
         async fn describe_table(
             &self,
-            _table: &kestrel_core::TableRef,
-        ) -> CoreResult<Vec<kestrel_core::ColumnMeta>> {
+            _table: &anvil_core::TableRef,
+        ) -> CoreResult<Vec<anvil_core::ColumnMeta>> {
             Ok(Vec::new())
         }
 
@@ -822,7 +822,7 @@ mod tests {
     #[async_trait]
     impl ProviderFactory for TestPrincipalFactory {
         fn kind(&self) -> ServiceKind {
-            ServiceKind::Mssql
+            ServiceKind::Postgres
         }
 
         async fn connect(
@@ -840,7 +840,7 @@ mod tests {
     fn profile() -> ConnectionProfile {
         let mut profile = ConnectionProfile::new(
             "sql",
-            ServiceKind::Mssql,
+            ServiceKind::Postgres,
             Environment::Dev,
             "127.0.0.1",
             AuthMethod::Credentials {

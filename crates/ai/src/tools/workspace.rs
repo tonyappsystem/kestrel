@@ -1,6 +1,6 @@
 //! Workspace-level tools (`list_connections`).
 
-use kestrel_core::AgentScope;
+use anvil_core::AgentScope;
 
 use crate::policy;
 use crate::tools::{ToolError, ToolOutput};
@@ -42,7 +42,7 @@ pub(crate) fn list_connections(scope: &AgentScope) -> Result<ToolOutput, ToolErr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::{
+    use anvil_core::{
         AgentScope, AuthMethod, ConnectionProfile, Environment, ScopedConnection, SecretKey,
         ServiceKind,
     };

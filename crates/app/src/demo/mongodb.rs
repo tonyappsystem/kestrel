@@ -11,14 +11,14 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Instant;
 
-use async_trait::async_trait;
-use kestrel_core::{
+use anvil_core::{
     AuthMethod, CollectionIndexInfo, CollectionRef, CollectionType, ConnectionProfile,
     ConnectionProvider, CoreError, CoreResult, DocumentAggregateRequest, DocumentFindRequest,
     DocumentPage, DocumentProvider, Environment, ProviderFactory, SecretKey, SecretStore,
     ServiceKind, TlsMode, ensure_writable, pipeline_is_write,
 };
-use kestrel_provider_mongodb::ejson::{self, Bson, Document, ObjectId, doc};
+use anvil_provider_mongodb::ejson::{self, Bson, Document, ObjectId, doc};
+use async_trait::async_trait;
 use uuid::Uuid;
 
 type DemoDatabases = BTreeMap<String, BTreeMap<String, DemoCollection>>;
@@ -607,7 +607,7 @@ impl DocumentProvider for DemoMongoDbConnection {
         if request
             .cancel
             .as_ref()
-            .is_some_and(kestrel_core::CancellationToken::is_cancelled)
+            .is_some_and(anvil_core::CancellationToken::is_cancelled)
         {
             return Err(CoreError::Cancelled);
         }
@@ -679,7 +679,7 @@ impl DocumentProvider for DemoMongoDbConnection {
         if request
             .cancel
             .as_ref()
-            .is_some_and(kestrel_core::CancellationToken::is_cancelled)
+            .is_some_and(anvil_core::CancellationToken::is_cancelled)
         {
             return Err(CoreError::Cancelled);
         }
@@ -962,12 +962,12 @@ pub fn profile() -> ConnectionProfile {
         Environment::Dev,
         "mongo.catalog.internal",
         AuthMethod::Credentials {
-            username: "kestrel".to_string(),
+            username: "anvil".to_string(),
             secret_key: SecretKey::for_profile(Uuid::nil()),
         },
     );
     profile.auth = AuthMethod::Credentials {
-        username: "kestrel".to_string(),
+        username: "anvil".to_string(),
         secret_key: SecretKey::for_profile(profile.id),
     };
     profile.port = Some(27017);
@@ -2114,7 +2114,7 @@ fn match_tokens(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::{DocumentProvider, InMemorySecretStore, ProviderFactory};
+    use anvil_core::{DocumentProvider, InMemorySecretStore, ProviderFactory};
 
     async fn connect(read_only: bool) -> Arc<DemoMongoDbConnection> {
         let profile = profile();

@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 
+use anvil_core::ConnectionProfile;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::{DialogClose, DialogFooter, DialogId};
@@ -17,7 +18,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::ConnectionProfile;
 use uuid::Uuid;
 
 use crate::connections::{CatalogScope, ConnectionEvent, ConnectionManager, Loadable};
@@ -537,7 +537,7 @@ pub fn open_database_picker_dialog(
 #[cfg(test)]
 mod tests {
     use super::DatabasePickerState;
-    use kestrel_core::{AuthMethod, ConnectionProfile, Environment, SecretKey, ServiceKind};
+    use anvil_core::{AuthMethod, ConnectionProfile, Environment, SecretKey, ServiceKind};
     use uuid::Uuid;
 
     fn profile(visible_databases: Option<Vec<&str>>) -> ConnectionProfile {
@@ -547,7 +547,7 @@ mod tests {
             Environment::Dev,
             "localhost",
             AuthMethod::Credentials {
-                username: "kestrel".to_string(),
+                username: "anvil".to_string(),
                 secret_key: SecretKey::for_profile(Uuid::new_v4()),
             },
         );

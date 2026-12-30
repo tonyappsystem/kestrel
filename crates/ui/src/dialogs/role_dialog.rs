@@ -3,11 +3,16 @@
 //! The form logic lives in [`RoleFormData`], a pure, window-independent struct so validation,
 //! diffing, warnings and SQL preview can be unit-tested headlessly. The GPUI view below binds
 //! those fields to widgets, loads role details per database and applies changes through the
-//! session's [`SqlAdminProvider`](kestrel_core::SqlAdminProvider).
+//! session's [`SqlAdminProvider`](anvil_core::SqlAdminProvider).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use anvil_core::{
+    AdminObjectKind, ConnectionProfile, CoreError, Dialect, GrantTarget, PasswordSql, Privilege,
+    RoleAttributes, RoleChange, RoleDetails, RoleFieldError, RoleSpec, SecretText,
+    normalize_valid_until, role_change_sql, role_script, validate_role_change,
+};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::{DialogClose, DialogFooter, DialogId};
@@ -20,11 +25,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{
-    AdminObjectKind, ConnectionProfile, CoreError, Dialect, GrantTarget, PasswordSql, Privilege,
-    RoleAttributes, RoleChange, RoleDetails, RoleFieldError, RoleSpec, SecretText,
-    normalize_valid_until, role_change_sql, role_script, validate_role_change,
-};
 use uuid::Uuid;
 
 use crate::connections::{
@@ -553,14 +553,14 @@ impl RoleInputs {
 /// Snapshot of the connection identity checked while a production confirmation is open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProfileSnapshot {
-    kind: kestrel_core::ServiceKind,
+    kind: anvil_core::ServiceKind,
     host: String,
     port: Option<u16>,
-    auth: kestrel_core::AuthMethod,
+    auth: anvil_core::AuthMethod,
     database: Option<String>,
-    tls: kestrel_core::TlsMode,
+    tls: anvil_core::TlsMode,
     name: String,
-    environment: kestrel_core::Environment,
+    environment: anvil_core::Environment,
     read_only: bool,
 }
 
@@ -2171,6 +2171,14 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    use anvil_core::{
+        AdminObjectKind, AdminObjectList, AuthMethod, ColumnMeta, ConnectionProfile,
+        ConnectionProvider, CoreError, CoreResult, Environment, ExistingPrivilege, GrantTarget,
+        InMemoryProfileStore, InMemorySecretStore, PasswordSql, Privilege, ProfileService,
+        ProviderFactory, ProviderRegistry, QueryRequest, RoleAttributes, RoleChange, RoleDetails,
+        RoleGrants, RoleInfo, RoleSpec, SecretKey, SecretStore, SequenceRef, ServiceKind,
+        SqlAdminProvider, SqlProvider, TableRef, TabularResult,
+    };
     use async_trait::async_trait;
     use gpui_kit::Styled as _;
     use gpui_kit::component::Root;
@@ -2179,14 +2187,6 @@ mod tests {
     use gpui_kit::{
         AppContext as _, Context, Entity, IntoElement, Render, TestAppContext, VisualTestContext,
         Window, div, px, size,
-    };
-    use kestrel_core::{
-        AdminObjectKind, AdminObjectList, AuthMethod, ColumnMeta, ConnectionProfile,
-        ConnectionProvider, CoreError, CoreResult, Environment, ExistingPrivilege, GrantTarget,
-        InMemoryProfileStore, InMemorySecretStore, PasswordSql, Privilege, ProfileService,
-        ProviderFactory, ProviderRegistry, QueryRequest, RoleAttributes, RoleChange, RoleDetails,
-        RoleGrants, RoleInfo, RoleSpec, SecretKey, SecretStore, SequenceRef, ServiceKind,
-        SqlAdminProvider, SqlProvider, TableRef, TabularResult,
     };
     use tokio::sync::Semaphore;
     use uuid::Uuid;
@@ -2473,12 +2473,12 @@ mod tests {
             environment,
             "127.0.0.1",
             AuthMethod::Credentials {
-                username: "kestrel".to_string(),
+                username: "anvil".to_string(),
                 secret_key: SecretKey::for_profile(Uuid::nil()),
             },
         );
         profile.auth = AuthMethod::Credentials {
-            username: "kestrel".to_string(),
+            username: "anvil".to_string(),
             secret_key: SecretKey::for_profile(profile.id),
         };
         profile.database = Some("postgres".to_string());

@@ -15,7 +15,7 @@ use gpui_kit::{Bounds, Pixels, Size, WindowBounds, point, px, size};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use kestrel_core::{ConnectionProfile, CoreResult, ProviderRegistry};
+use anvil_core::{ConnectionProfile, CoreResult, ProviderRegistry};
 
 use crate::workspace_view::{PanelFlavor, panel_flavor_for};
 
@@ -299,7 +299,7 @@ pub enum SavedTab {
         /// Whether the exchanges tab was active instead of queues.
         exchanges: bool,
     },
-    /// S3/MinIO bucket browser.
+    /// S3 bucket browser.
     Bucket {
         /// Connection profile the panel belongs to.
         connection_id: Uuid,
@@ -308,7 +308,7 @@ pub enum SavedTab {
         /// Current prefix inside the bucket.
         prefix: String,
     },
-    /// Jenkins CI/CD browser.
+    /// CI/CD browser.
     CiCd {
         /// Connection profile the panel belongs to.
         connection_id: Uuid,
@@ -387,7 +387,7 @@ pub enum LoadOutcome {
     Loaded(WorkspaceSession),
     /// The file was not valid JSON; it was moved aside as `.corrupt`.
     Corrupt,
-    /// The file was written by a newer Kestrel version.
+    /// The file was written by a newer Anvil version.
     Unsupported,
     /// The file could not be read, or an invalid file could not be moved aside safely.
     Unreadable,
@@ -402,7 +402,7 @@ pub struct SessionStore {
 impl SessionStore {
     /// Default session path inside the platform configuration directory.
     pub fn default_path() -> Option<PathBuf> {
-        directories::ProjectDirs::from("dev", "kestrel", "kestrel")
+        directories::ProjectDirs::from("dev", "anvil", "anvil")
             .map(|dirs| dirs.config_dir().join("workspace_state.json"))
     }
 
@@ -610,12 +610,12 @@ pub fn restore_plan(
 mod tests {
     use std::sync::Arc;
 
-    use async_trait::async_trait;
-    use gpui_kit::{Bounds, WindowBounds, point, px, size};
-    use kestrel_core::{
+    use anvil_core::{
         AuthMethod, ConnectionProfile, ConnectionProvider, CoreError, CoreResult, Environment,
         ProviderFactory, SecretKey, SecretStore, ServiceKind,
     };
+    use async_trait::async_trait;
+    use gpui_kit::{Bounds, WindowBounds, point, px, size};
     use uuid::Uuid;
 
     use super::{
@@ -1012,8 +1012,8 @@ mod tests {
         }
     }
 
-    fn registry(kinds: &[ServiceKind]) -> kestrel_core::ProviderRegistry {
-        let registry = kestrel_core::ProviderRegistry::new();
+    fn registry(kinds: &[ServiceKind]) -> anvil_core::ProviderRegistry {
+        let registry = anvil_core::ProviderRegistry::new();
         for kind in kinds {
             registry.register(Arc::new(StubFactory(*kind)));
         }
@@ -1180,12 +1180,8 @@ mod tests {
     fn restore_plan_deduplicates_non_sql_tabs_and_keeps_multiple_sql_consoles() {
         let redis = profile(ServiceKind::Redis);
         let postgres = profile(ServiceKind::Postgres);
-        let minio = profile(ServiceKind::Minio);
-        let providers = registry(&[
-            ServiceKind::Redis,
-            ServiceKind::Postgres,
-            ServiceKind::Minio,
-        ]);
+        let minio = profile(ServiceKind::S3);
+        let providers = registry(&[ServiceKind::Redis, ServiceKind::Postgres, ServiceKind::S3]);
         let session = WorkspaceSession {
             version: SESSION_VERSION,
             tabs: vec![

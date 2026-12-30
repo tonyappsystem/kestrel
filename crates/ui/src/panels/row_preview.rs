@@ -6,6 +6,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use anvil_core::{CancellationToken, CellValue, TabularResult};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::{DialogFooter, DialogId};
 use gpui_kit::component::spinner::Spinner;
@@ -15,7 +16,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{CancellationToken, CellValue, TabularResult};
 
 use crate::icons::Lucide;
 use crate::panels::result_copy::cell_clipboard_text;

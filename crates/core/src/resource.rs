@@ -1,8 +1,7 @@
-//! Generic resource browsing contract shared by cluster and orchestration providers.
+//! Generic resource browsing contract shared by infrastructure providers.
 //!
-//! A [`ResourceProvider`] exposes a kind tree (for example namespaces that contain pods) plus
-//! list/inspect operations. The UI renders any provider through this interface, so Kubernetes and
-//! future resource backends never need their own panel code.
+//! A [`ResourceProvider`] exposes a kind tree plus list/inspect operations. The UI renders any
+//! provider through this interface, so resource backends never need their own panel code.
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -13,18 +12,18 @@ use crate::provider::{ConnectionProvider, LogTarget};
 
 /// Kind of browseable resource.
 ///
-/// [`ResourceKind::Other`] keeps the contract forward compatible: providers can expose their own
-/// kinds without a core release, and the UI renders the stored label verbatim.
+/// Providers expose their own kinds through [`ResourceKind::Other`], and the UI renders the
+/// stored label verbatim.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ResourceKind {
-    /// Kubernetes namespace / project.
+    /// Legacy Kubernetes namespace (removed).
     Namespace,
-    /// Pod or similar single-container workload.
+    /// Legacy Kubernetes pod (removed).
     Pod,
-    /// Deployment or similar replicated workload.
+    /// Legacy Kubernetes deployment (removed).
     Deployment,
-    /// Service / network endpoint.
+    /// Legacy Kubernetes service (removed).
     Service,
     /// Provider specific kind, rendered with the stored label.
     Other(String),
@@ -43,8 +42,6 @@ impl ResourceKind {
     }
 
     /// Plural label used for list headers.
-    ///
-    /// Custom kinds cannot be pluralized portably, so they keep their stored label.
     pub fn plural_label(&self) -> &str {
         match self {
             Self::Namespace => "Namespaces",
@@ -146,28 +143,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builtin_labels_and_plurals() {
-        assert_eq!(ResourceKind::Namespace.label(), "Namespace");
-        assert_eq!(ResourceKind::Namespace.plural_label(), "Namespaces");
-        assert_eq!(ResourceKind::Pod.label(), "Pod");
-        assert_eq!(ResourceKind::Pod.plural_label(), "Pods");
-        assert_eq!(ResourceKind::Deployment.label(), "Deployment");
-        assert_eq!(ResourceKind::Deployment.plural_label(), "Deployments");
-        assert_eq!(ResourceKind::Service.label(), "Service");
-        assert_eq!(ResourceKind::Service.plural_label(), "Services");
-    }
-
-    #[test]
     fn other_kind_keeps_its_label() {
-        let kind = ResourceKind::Other("CronJob".to_string());
-        assert_eq!(kind.label(), "CronJob");
-        assert_eq!(kind.plural_label(), "CronJob");
+        let kind = ResourceKind::Other("Database".to_string());
+        assert_eq!(kind.label(), "Database");
+        assert_eq!(kind.plural_label(), "Database");
     }
 
     #[test]
     fn summary_and_detail_serde_roundtrip() {
         let reference = ResourceRef {
-            kind: ResourceKind::Pod,
+            kind: ResourceKind::Other("Database".to_string()),
             namespace: Some("prod".to_string()),
             name: "api-0".to_string(),
         };
@@ -184,7 +169,7 @@ mod tests {
         assert_eq!(back, summary);
 
         let detail = ResourceDetail {
-            yaml: "kind: Pod".to_string(),
+            yaml: "kind: Database".to_string(),
             describe: "Name: api-0".to_string(),
         };
         let json = serde_json::to_string(&detail).unwrap();

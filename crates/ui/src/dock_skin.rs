@@ -28,20 +28,20 @@ pub type CloseTab = Rc<dyn Fn(PanelId, &mut Window, &mut App)>;
 /// same bounds the preview occupies.
 const DRAG_PREVIEW_SIZE: Size<Pixels> = size(px(120.), px(30.));
 
-/// Skin wrapping the stock component skin with Kestrel's tab bar presentation.
-pub struct KestrelDockSkin {
+/// Skin wrapping the stock component skin with Anvil's tab bar presentation.
+pub struct AnvilDockSkin {
     inner: Rc<DockSkin>,
     on_close: CloseTab,
 }
 
-struct KestrelTabGroup {
+struct AnvilTabGroup {
     inner: Rc<dyn TabGroupRenderer>,
     on_close: CloseTab,
     scroll: ScrollHandle,
     last_active: Rc<Cell<Option<usize>>>,
 }
 
-/// Builds a dock area wearing [`KestrelDockSkin`].
+/// Builds a dock area wearing [`AnvilDockSkin`].
 pub fn dock_area(
     id: impl Into<SharedString>,
     version: Option<usize>,
@@ -52,11 +52,11 @@ pub fn dock_area(
     cx.new(|cx| {
         let inner = DockSkin::new(cx);
         DockArea::new(id, version, window, cx)
-            .with_renderer(Rc::new(KestrelDockSkin { inner, on_close }))
+            .with_renderer(Rc::new(AnvilDockSkin { inner, on_close }))
     })
 }
 
-impl DockAreaRenderer for KestrelDockSkin {
+impl DockAreaRenderer for AnvilDockSkin {
     fn closed_dock_extent(&self, placement: DockPlacement) -> Pixels {
         self.inner.closed_dock_extent(placement)
     }
@@ -108,7 +108,7 @@ impl DockAreaRenderer for KestrelDockSkin {
     }
 
     fn tab_group_renderer(&self) -> Rc<dyn TabGroupRenderer> {
-        Rc::new(KestrelTabGroup {
+        Rc::new(AnvilTabGroup {
             inner: self.inner.tab_group_renderer(),
             on_close: self.on_close.clone(),
             scroll: ScrollHandle::new(),
@@ -142,7 +142,7 @@ impl Render for DragTabPreview {
     }
 }
 
-impl TabGroupRenderer for KestrelTabGroup {
+impl TabGroupRenderer for AnvilTabGroup {
     fn frame(&self, group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         self.inner.frame(group, window, cx)
     }

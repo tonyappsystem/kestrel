@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use kestrel_core::{CoreError, CoreResult};
+use anvil_core::{CoreError, CoreResult};
 use tiberius::error::Error as TiberiusError;
 use tiberius::{Client, Config, SqlBrowser};
 use tokio::net::TcpStream;

@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use gpui_kit::{App, Context, EventEmitter, Global, Task};
-use kestrel_core::{
+use anvil_core::{
     AiAssistant, ConnectionProfile, CoreResult, ProfileService, ProviderRegistry, SecretStore,
 };
+use gpui_kit::{App, Context, EventEmitter, Global, Task};
 use uuid::Uuid;
 
 use crate::runtime;

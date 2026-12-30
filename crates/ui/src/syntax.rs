@@ -1,7 +1,7 @@
 //! Theme-aware syntax highlighting shared by read-only preview panels.
 //!
-//! Language detection lives in this module so MinIO objects, RabbitMQ messages, Redis values and
-//! Kubernetes manifests all choose the same grammar and preview formatting.
+//! Language detection lives in this module so S3 objects, RabbitMQ messages, Redis values and
+//! configuration formats all choose the same grammar and preview formatting.
 
 use gpui_kit::component::{
     Theme,
@@ -115,13 +115,188 @@ pub fn format_preview_body(lang: Option<&str>, body: &str) -> String {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct FirebirdKeywordSet {
+    common: Vec<String>,
+    #[serde(rename = "25")]
+    v25: Vec<String>,
+    #[serde(rename = "30")]
+    v30: Vec<String>,
+    #[serde(rename = "40")]
+    v40: Vec<String>,
+    #[serde(rename = "50")]
+    v50: Vec<String>,
+}
+
+fn firebird_keywords(version: &str) -> &'static std::collections::BTreeSet<String> {
+    use std::collections::BTreeSet;
+    use std::sync::OnceLock;
+    static FB25: OnceLock<BTreeSet<String>> = OnceLock::new();
+    static FB30: OnceLock<BTreeSet<String>> = OnceLock::new();
+    static FB40: OnceLock<BTreeSet<String>> = OnceLock::new();
+    static FB50: OnceLock<BTreeSet<String>> = OnceLock::new();
+    let build = |v: &str| -> BTreeSet<String> {
+        let raw: FirebirdKeywordSet = serde_json::from_str(include_str!(
+            "data/firebird_keywords.json"
+        ))
+        .unwrap_or(FirebirdKeywordSet {
+            common: vec![],
+            v25: vec![],
+            v30: vec![],
+            v40: vec![],
+            v50: vec![],
+        });
+        let mut out: BTreeSet<String> = raw
+            .common
+            .into_iter()
+            .map(|s| s.to_ascii_lowercase())
+            .collect();
+        let add = |out: &mut BTreeSet<String>, items: Vec<String>| {
+            for i in items {
+                out.insert(i.to_ascii_lowercase());
+            }
+        };
+        match v {
+            "25" | "2.5" => add(&mut out, raw.v25),
+            "30" | "3.0" => {
+                add(&mut out, raw.v25);
+                add(&mut out, raw.v30);
+            }
+            "40" | "4.0" => {
+                add(&mut out, raw.v25);
+                add(&mut out, raw.v30);
+                add(&mut out, raw.v40);
+            }
+            _ => {
+                add(&mut out, raw.v25);
+                add(&mut out, raw.v30);
+                add(&mut out, raw.v40);
+                add(&mut out, raw.v50);
+            }
+        }
+        out
+    };
+    match version {
+        "25" | "2.5" => FB25.get_or_init(|| build("25")),
+        "30" | "3.0" => FB30.get_or_init(|| build("30")),
+        "40" | "4.0" => FB40.get_or_init(|| build("40")),
+        _ => FB50.get_or_init(|| build("50")),
+    }
+}
+
+fn firebird_highlight_spans(
+    text: &str,
+    version: &str,
+    theme: &Theme,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let keywords = firebird_keywords(version);
+    let mut spans: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    let pick = |name: &str, fallback: gpui_kit::Hsla| {
+        theme
+            .highlight_theme
+            .style(name)
+            .and_then(|s| s.color)
+            .unwrap_or(fallback)
+    };
+    let comment_style = HighlightStyle {
+        color: Some(pick("comment", theme.foreground)),
+        ..Default::default()
+    };
+    let string_style = HighlightStyle {
+        color: Some(pick("string", theme.foreground)),
+        ..Default::default()
+    };
+    let number_style = HighlightStyle {
+        color: Some(pick("number", theme.foreground)),
+        ..Default::default()
+    };
+    let keyword_style = HighlightStyle {
+        color: Some(pick("keyword", theme.accent)),
+        ..Default::default()
+    };
+    while i < bytes.len() {
+        let b = bytes[i];
+        // line comment --
+        if b == b'-' && i + 1 < bytes.len() && bytes[i + 1] == b'-' {
+            let start = i;
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            spans.push((start..i, comment_style));
+            continue;
+        }
+        // block comment /* */
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            let start = i;
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            spans.push((start..i, comment_style));
+            continue;
+        }
+        // string
+        if b == b'\'' {
+            let start = i;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\'' {
+                    i += 1;
+                    if i < bytes.len() && bytes[i] == b'\'' {
+                        i += 1;
+                        continue;
+                    }
+                    break;
+                }
+                i += 1;
+            }
+            spans.push((start..i, string_style));
+            continue;
+        }
+        // number
+        if b.is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+                i += 1;
+            }
+            spans.push((start..i, number_style));
+            continue;
+        }
+        // identifier / keyword
+        if b.is_ascii_alphabetic() || b == b'_' || b == b'$' {
+            let start = i;
+            i += 1;
+            while i < bytes.len()
+                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'$')
+            {
+                i += 1;
+            }
+            let word = text[start..i].to_ascii_lowercase();
+            if keywords.contains(&word) {
+                spans.push((start..i, keyword_style));
+            }
+            continue;
+        }
+        i += 1;
+    }
+    spans
+}
+
 /// Computes highlight spans for `text` using `lang` and the theme's active syntax palette.
 fn highlight_spans(text: &str, lang: &str, theme: &Theme) -> Vec<(Range<usize>, HighlightStyle)> {
-    ensure_languages_registered();
     if text.is_empty() || text.len() > MAX_HIGHLIGHT_BYTES {
         return Vec::new();
     }
-
+    if let Some(version) = lang.strip_prefix("firebird") {
+        let v = version.trim_start_matches(':').trim_start_matches('-');
+        let v = if v.is_empty() { "50" } else { v };
+        return firebird_highlight_spans(text, v, theme);
+    }
+    ensure_languages_registered();
     let mut highlighter = SyntaxHighlighter::new(lang);
     let rope = gpui_kit::component::Rope::from(text);
     highlighter.update(None, &rope, None);
@@ -233,7 +408,7 @@ mod tests {
     #[test]
     fn sniffs_json_bodies_without_a_name_or_content_type() {
         assert_eq!(
-            detect_language(None, None, "  {\"name\":\"kestrel\"}"),
+            detect_language(None, None, "  {\"name\":\"anvil\"}"),
             Some("json")
         );
         assert_eq!(detect_language(None, None, "\n[1, 2, 3]"), Some("json"));
@@ -244,10 +419,10 @@ mod tests {
 
     #[test]
     fn pretty_prints_compact_json_and_leaves_other_bodies_untouched() {
-        let compact = r#"{"name":"kestrel","ports":[80,443],"enabled":true}"#;
+        let compact = r#"{"name":"anvil","ports":[80,443],"enabled":true}"#;
         assert_eq!(
             format_preview_body(Some("json"), compact),
-            "{\n  \"name\": \"kestrel\",\n  \"ports\": [\n    80,\n    443\n  ],\n  \"enabled\": true\n}"
+            "{\n  \"name\": \"anvil\",\n  \"ports\": [\n    80,\n    443\n  ],\n  \"enabled\": true\n}"
         );
         assert_eq!(format_preview_body(Some("json"), "{ invalid"), "{ invalid");
         assert_eq!(
@@ -258,8 +433,8 @@ mod tests {
     }
 
     fn test_dark_theme() -> Theme {
-        let config: ThemeConfig = serde_json::from_str(include_str!("../assets/kestrel-dark.json"))
-            .expect("the embedded Kestrel Dark theme parses");
+        let config: ThemeConfig = serde_json::from_str(include_str!("../assets/anvil-dark.json"))
+            .expect("the embedded Anvil Dark theme parses");
         let config = Rc::new(config);
         let mut theme = Theme::default();
         theme.apply_config(&config);
@@ -267,7 +442,7 @@ mod tests {
     }
 
     fn assert_json_token_colors_are_distinct(theme: &Theme, require_all_distinct: bool) {
-        let json = r#"{"name":"kestrel","port":8080,"enabled":true,"missing":null}"#;
+        let json = r#"{"name":"anvil","port":8080,"enabled":true,"missing":null}"#;
         let spans = highlight_spans(json, "json", theme);
         assert!(!spans.is_empty(), "highlighting JSON must produce spans");
 
@@ -283,7 +458,7 @@ mod tests {
         };
 
         let property = color_of("name");
-        let string = color_of("kestrel");
+        let string = color_of("anvil");
         let number = color_of("8080");
         let boolean = color_of("true");
 
@@ -318,7 +493,7 @@ mod tests {
         assert_json_token_colors_are_distinct(&dark, true);
 
         // The returned element wraps the same highlight spans for rendering.
-        let styled = highlight_text(r#"{"name":"kestrel"}"#, "json", &dark);
+        let styled = highlight_text(r#"{"name":"anvil"}"#, "json", &dark);
         drop(styled);
     }
 
@@ -438,7 +613,7 @@ mod tests {
 
     #[test]
     fn tsql_highlights_types_variables_strings_and_constants() {
-        let sql = "DECLARE @name NVARCHAR(50) = N'kestrel';\nSELECT COUNT(*) FROM dbo.Items WHERE Id = 1 AND Name IS NOT NULL;";
+        let sql = "DECLARE @name NVARCHAR(50) = N'anvil';\nSELECT COUNT(*) FROM dbo.Items WHERE Id = 1 AND Name IS NOT NULL;";
         assert_tsql_parses_without_errors(sql);
         let theme = test_dark_theme();
         let spans = highlight_spans(sql, "tsql", &theme);
@@ -455,7 +630,7 @@ mod tests {
             Some(syntax_color(&theme, "function"))
         );
         assert_eq!(
-            tsql_token_color(sql, &spans, "N'kestrel'"),
+            tsql_token_color(sql, &spans, "N'anvil'"),
             Some(syntax_color(&theme, "string"))
         );
         assert_eq!(

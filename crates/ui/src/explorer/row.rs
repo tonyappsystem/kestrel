@@ -6,6 +6,12 @@
 
 use std::rc::Rc;
 
+use anvil_core::{
+    AdminObject, AdminObjectKind, DiagramScope, Environment, ForeignKey, LinkedServerInfo,
+    ObjectIndex, PrincipalInfo, ResourceKind, ResourceRef, ResourceSummary, RoleInfo, RoutineKind,
+    RoutineRef, SequenceRef, ServiceKind, TableId, TableRef, TablespaceInfo, TriggerInfo,
+    quote_ident,
+};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
@@ -14,12 +20,6 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, Theme, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{
-    AdminObject, AdminObjectKind, DiagramScope, Environment, ForeignKey, LinkedServerInfo,
-    ObjectIndex, PrincipalInfo, ResourceKind, ResourceRef, ResourceSummary, RoleInfo, RoutineKind,
-    RoutineRef, SequenceRef, ServiceKind, TableId, TableRef, TablespaceInfo, TriggerInfo,
-    quote_ident,
-};
 use uuid::Uuid;
 
 use super::{
@@ -39,10 +39,10 @@ type RowAction = Rc<dyn Fn(&mut ObjectExplorer, &mut Window, &mut Context<Object
 const ROW_HEIGHT: Pixels = px(28.);
 
 /// Side of the rounded container that centres a connection's service brand mark.
-const CONNECTION_ICON_BOX: Pixels = px(22.);
+const CONNECTION_ICON_BOX: Pixels = px(16.);
 
 /// Size of the full-colour service brand mark on a connection row.
-const CONNECTION_ICON_SIZE: Pixels = px(18.);
+const CONNECTION_ICON_SIZE: Pixels = px(16.);
 
 /// Formats an estimated row count with compact K/M/B/T suffixes.
 fn format_row_count(count: u64) -> String {
@@ -508,6 +508,34 @@ pub(super) fn explorer_row(
                 .child(service_brand_icon(*kind, px(15.)))
                 .child(label_text(row, LabelStyle::Normal, &theme))
                 .child(Tag::secondary().small().child(count.to_string()));
+        }
+        NodeKind::FolderGroup {
+            count, icon, badge, ..
+        } => {
+            let icon_el = if let Some(icon) = icon {
+                if icon.chars().count() <= 2 {
+                    div().text_sm().child(icon.clone()).into_any_element()
+                } else {
+                    Icon::new(Lucide::Folder)
+                        .xsmall()
+                        .text_color(theme.muted_foreground)
+                        .into_any_element()
+                }
+            } else {
+                Icon::new(Lucide::Folder)
+                    .xsmall()
+                    .text_color(theme.muted_foreground)
+                    .into_any_element()
+            };
+            element = element.child(disclosure).child(icon_el).child(label_text(
+                row,
+                LabelStyle::Normal,
+                &theme,
+            ));
+            if let Some(badge) = badge {
+                element = element.child(Tag::secondary().small().child(badge.clone()));
+            }
+            element = element.child(Tag::secondary().small().child(count.to_string()));
         }
         NodeKind::Connection {
             profile, status, ..
@@ -1797,20 +1825,6 @@ fn refresh_action(scope: (Uuid, CatalogScope)) -> RowAction {
     })
 }
 
-fn open_terminal_action(
-    connection_id: Uuid,
-    namespace: Option<String>,
-    external: bool,
-) -> RowAction {
-    Rc::new(move |_, _, cx| {
-        cx.emit(ExplorerEvent::OpenTerminal {
-            connection_id,
-            namespace: namespace.clone(),
-            external,
-        });
-    })
-}
-
 fn open_console_action(connection_id: Uuid, database: Option<String>) -> RowAction {
     Rc::new(move |_, _, cx| {
         cx.emit(ExplorerEvent::OpenConsole {
@@ -2066,8 +2080,7 @@ fn with_context_menu(
         .context_menu(move |mut menu, window, cx| {
             let new_console_target = match &row.kind {
                 NodeKind::Connection { profile, .. }
-                    if !row.document
-                        && matches!(profile.kind, ServiceKind::Postgres | ServiceKind::Mssql) =>
+                    if !row.document && matches!(profile.kind, ServiceKind::Postgres) =>
                 {
                     Some((profile.id, None))
                 }
@@ -2174,10 +2187,7 @@ fn context_items(
                 ));
             }
             if matches!(status, ConnectionStatus::Ready)
-                && matches!(
-                    profile.kind,
-                    ServiceKind::Postgres | ServiceKind::Mssql | ServiceKind::MongoDb
-                )
+                && matches!(profile.kind, ServiceKind::Postgres | ServiceKind::MongoDb)
             {
                 items.push(menu_item(
                     "Choose visible databases…",
@@ -2195,20 +2205,6 @@ fn context_items(
                         this.connections
                             .update(cx, |manager, cx| manager.disconnect(id, cx));
                     }),
-                ));
-            }
-            if profile.kind == ServiceKind::Kubernetes {
-                items.push(menu_item(
-                    "Open Terminal",
-                    Lucide::SquareTerminal,
-                    entity,
-                    open_terminal_action(id, None, false),
-                ));
-                items.push(menu_item(
-                    "Open in External Terminal",
-                    Lucide::Terminal,
-                    entity,
-                    open_terminal_action(id, None, true),
                 ));
             }
             items.push(PopupMenuItem::separator());
@@ -2393,18 +2389,7 @@ fn context_items(
                 ));
             }
         }
-        NodeKind::Namespace {
-            connection_id,
-            name,
-            ..
-        } => {
-            items.push(menu_item(
-                format!("Open Terminal ({name})"),
-                Lucide::SquareTerminal,
-                entity,
-                open_terminal_action(*connection_id, Some(name.clone()), false),
-            ));
-        }
+        NodeKind::Namespace { .. } => {}
         NodeKind::Resource {
             connection_id,
             summary,
@@ -2625,17 +2610,17 @@ fn menu_item(
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::WeakEntity;
-    use gpui_kit::component::menu::PopupMenuItem;
-    use kestrel_core::{
+    use anvil_core::{
         AdminObject, AdminObjectKind, AuthMethod, ConnectionProfile, DiagramScope, Environment,
         LinkedServerInfo, PrincipalInfo, RoleAttributes, RoleInfo, SecretKey, ServiceKind,
         TablespaceInfo,
     };
+    use gpui_kit::WeakEntity;
+    use gpui_kit::component::menu::PopupMenuItem;
     use uuid::Uuid;
 
     use super::{
-        context_items, format_row_count, format_row_count_commas, has_context_menu, row_actions,
+        context_items, format_row_count, format_row_count_commas, row_actions,
         row_estimate_tooltip_for, show_diagram_target, show_diagram_target_kind,
     };
     use crate::connections::ConnectionStatus;
@@ -2761,7 +2746,7 @@ mod tests {
         assert_eq!(database.as_deref(), Some("app"));
         assert_eq!(
             scope,
-            DiagramScope::Table(kestrel_core::TableId {
+            DiagramScope::Table(anvil_core::TableId {
                 schema: "public".to_string(),
                 name: "users".to_string(),
             })
@@ -2813,7 +2798,7 @@ mod tests {
             Environment::Dev,
             "localhost",
             AuthMethod::Credentials {
-                username: "kestrel".to_string(),
+                username: "anvil".to_string(),
                 secret_key: SecretKey::for_profile(Uuid::new_v4()),
             },
         );
@@ -2828,10 +2813,10 @@ mod tests {
             },
         );
         let labels = item_labels(&connection, false);
-        assert!(labels.contains(&"Refresh catalog".to_string()));
-        assert!(labels.contains(&"Delete connection".to_string()));
+        assert!(labels.iter().any(|i| i == "Refresh catalog"));
+        assert!(labels.iter().any(|i| i == "Delete connection"));
         assert!(
-            labels.contains(&"Choose visible databases…".to_string()),
+            labels.iter().any(|i| i == "Choose visible databases…"),
             "MongoDB supports visible-database selection: {labels:?}"
         );
         assert!(!labels.iter().any(|label| label.contains("console")));
@@ -2932,79 +2917,6 @@ mod tests {
                 _ => None,
             })
             .collect()
-    }
-
-    #[test]
-    fn kubernetes_connection_and_namespace_menus_offer_terminal_actions() {
-        let profile = ConnectionProfile::new(
-            "prod-cluster",
-            ServiceKind::Kubernetes,
-            Environment::Prod,
-            "",
-            AuthMethod::Kubeconfig {
-                path: None,
-                context: "prod-cluster".to_string(),
-            },
-        );
-        let id = profile.id;
-        let connection = row_for(
-            NodeId::connection(id),
-            NodeKind::Connection {
-                profile,
-                status: ConnectionStatus::Ready,
-                has_live_session: true,
-            },
-        );
-        let labels = item_labels(&connection, false);
-        assert!(
-            labels.contains(&"Open Terminal".to_string()),
-            "Kubernetes connection menu offers the embedded terminal: {labels:?}"
-        );
-        assert!(
-            labels.contains(&"Open in External Terminal".to_string()),
-            "Kubernetes connection menu offers the external terminal: {labels:?}"
-        );
-
-        let namespace = row_for(
-            NodeId::namespace(id, "payments"),
-            NodeKind::Namespace {
-                connection_id: id,
-                name: "payments".to_string(),
-                is_default: false,
-            },
-        );
-        assert!(
-            has_context_menu(&namespace),
-            "Namespace rows must expose a context menu"
-        );
-        assert_eq!(
-            item_labels(&namespace, false),
-            vec!["Open Terminal (payments)".to_string()]
-        );
-
-        let sql = ConnectionProfile::new(
-            "local",
-            ServiceKind::Postgres,
-            Environment::Dev,
-            "127.0.0.1",
-            AuthMethod::Credentials {
-                username: "app".to_string(),
-                secret_key: SecretKey::for_profile(Uuid::new_v4()),
-            },
-        );
-        let sql_row = row_for(
-            NodeId::connection(sql.id),
-            NodeKind::Connection {
-                profile: sql,
-                status: ConnectionStatus::Ready,
-                has_live_session: true,
-            },
-        );
-        let sql_labels = item_labels(&sql_row, false);
-        assert!(
-            !sql_labels.iter().any(|label| label.contains("Terminal")),
-            "non-Kubernetes connections do not offer terminal actions: {sql_labels:?}"
-        );
     }
 
     #[test]

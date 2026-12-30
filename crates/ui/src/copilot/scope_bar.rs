@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use anvil_core::{AgentFocus, ConnectionProfile, Environment};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, StyledExt as _, Theme, h_flex,
@@ -9,7 +10,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{AgentFocus, ConnectionProfile, Environment};
 use uuid::Uuid;
 
 use super::CopilotPanel;
@@ -497,7 +497,7 @@ pub(super) fn render(panel: &CopilotPanel, cx: &mut Context<CopilotPanel>) -> An
                                 .text_sm()
                                 .font_semibold()
                                 .text_color(theme.foreground)
-                                .child("Kestrel Copilot"),
+                                .child("Anvil Copilot"),
                         ),
                 )
                 .child(read_only_pill(&theme)),

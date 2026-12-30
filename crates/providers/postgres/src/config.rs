@@ -1,8 +1,8 @@
-//! Translation of a Kestrel [`ConnectionProfile`] into a `tokio-postgres` configuration.
+//! Translation of a Anvil [`ConnectionProfile`] into a `tokio-postgres` configuration.
 
 use std::time::Duration;
 
-use kestrel_core::{
+use anvil_core::{
     AuthMethod, ConnectionProfile, CoreError, CoreResult, ServiceKind, TlsMode as ProfileTlsMode,
 };
 use tokio_postgres::config::{Config, SslMode};
@@ -52,7 +52,7 @@ pub fn build_config(profile: &ConnectionProfile, password: Option<String>) -> Co
         .host(profile.host.trim())
         .port(profile.port.unwrap_or(DEFAULT_PORT))
         .dbname(database)
-        .application_name("kestrel")
+        .application_name("anvil")
         .connect_timeout(CONNECT_TIMEOUT)
         .keepalives(true)
         .ssl_mode(ssl_mode(profile.tls))
@@ -82,7 +82,7 @@ pub fn ssl_mode(mode: ProfileTlsMode) -> SslMode {
 mod tests {
     use std::time::Duration;
 
-    use kestrel_core::{AuthMethod, Environment, SecretKey};
+    use anvil_core::{AuthMethod, Environment, SecretKey};
     use tokio_postgres::config::{Host, SslMode};
     use uuid::Uuid;
 
@@ -101,7 +101,7 @@ mod tests {
             ServiceKind::Postgres,
             Environment::Dev,
             host,
-            credentials("kestrel"),
+            credentials("anvil"),
         );
         profile.database = database.map(str::to_string);
         profile
@@ -123,8 +123,8 @@ mod tests {
         assert_eq!(tcp_host(&config), "db.internal");
         assert_eq!(config.get_ports(), &[5432]);
         assert_eq!(config.get_dbname(), Some("app"));
-        assert_eq!(config.get_user(), Some("kestrel"));
-        assert_eq!(config.get_application_name(), Some("kestrel"));
+        assert_eq!(config.get_user(), Some("anvil"));
+        assert_eq!(config.get_application_name(), Some("anvil"));
         assert_eq!(config.get_connect_timeout(), Some(&CONNECT_TIMEOUT));
         assert!(config.get_keepalives());
         assert_eq!(config.get_password(), Some(&b"s3cret"[..]));
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn rejects_non_postgres_profiles() {
         let mut profile = profile("localhost", None);
-        profile.kind = ServiceKind::Mssql;
+        profile.kind = ServiceKind::Redis;
         assert!(matches!(
             build_config(&profile, None),
             Err(CoreError::InvalidProfile(_))
@@ -171,7 +171,7 @@ mod tests {
     #[test]
     fn rejects_non_credentials_authentication() {
         let mut profile = profile("localhost", None);
-        profile.auth = AuthMethod::WindowsAuth;
+        profile.auth = AuthMethod::None;
         assert!(matches!(
             build_config(&profile, None),
             Err(CoreError::InvalidProfile(_))

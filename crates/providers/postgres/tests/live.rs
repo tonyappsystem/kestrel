@@ -3,8 +3,8 @@
 //! These tests are ignored by default. Run them against a disposable database with:
 //!
 //! ```text
-//! $env:KESTREL_TEST_POSTGRES_URL = "host=localhost user=postgres password=secret dbname=postgres"
-//! cargo test -p kestrel-provider-postgres --test live -- --ignored
+//! $env:ANVIL_TEST_POSTGRES_URL = "host=localhost user=postgres password=secret dbname=postgres"
+//! cargo test -p anvil-provider-postgres --test live -- --ignored
 //! ```
 //!
 //! The database user must be able to create and drop a temporary sequence for the server-side
@@ -13,19 +13,19 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use kestrel_core::{
+use anvil_core::{
     CancellationToken, CellEdit, CellValue, ConnectionProvider, CoreError, DiagramScope, EditBatch,
     EditTarget, EditValue, Editability, ExplainMode, ExplainRequest, QueryRequest, RowEdit,
     SqlProvider, TableId, TableRef, TabularResult,
 };
-use kestrel_provider_postgres::PostgresProvider;
+use anvil_provider_postgres::PostgresProvider;
 use tokio_postgres::Config;
 
 fn base_config() -> Option<Config> {
-    let url = std::env::var("KESTREL_TEST_POSTGRES_URL").ok()?;
+    let url = std::env::var("ANVIL_TEST_POSTGRES_URL").ok()?;
     Some(
         url.parse()
-            .expect("KESTREL_TEST_POSTGRES_URL must be a valid postgres connection string"),
+            .expect("ANVIL_TEST_POSTGRES_URL must be a valid postgres connection string"),
     )
 }
 
@@ -34,7 +34,7 @@ async fn connect(read_only: bool) -> Option<PostgresProvider> {
     Some(
         PostgresProvider::connect_with_config(config, read_only)
             .await
-            .expect("failed to connect to KESTREL_TEST_POSTGRES_URL"),
+            .expect("failed to connect to ANVIL_TEST_POSTGRES_URL"),
     )
 }
 
@@ -55,10 +55,10 @@ fn text(cell: &CellValue) -> &str {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn connects_and_disconnects() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
@@ -76,10 +76,10 @@ async fn connects_and_disconnects() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn lists_catalogs() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
@@ -114,10 +114,10 @@ async fn lists_catalogs() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn decodes_wide_type_matrix() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
@@ -183,10 +183,10 @@ async fn decodes_wide_type_matrix() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn applies_max_rows_and_truncated_flag() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
@@ -204,10 +204,10 @@ async fn applies_max_rows_and_truncated_flag() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn blocks_writes_in_read_only_mode() {
     let Some(provider) = connect(true).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
@@ -215,7 +215,7 @@ async fn blocks_writes_in_read_only_mode() {
     assert!(matches!(
         provider
             .execute(QueryRequest::new(
-                "CREATE TABLE kestrel_should_not_exist (id int)"
+                "CREATE TABLE anvil_should_not_exist (id int)"
             ))
             .await,
         Err(CoreError::ReadOnlyViolation(_))
@@ -227,7 +227,7 @@ async fn blocks_writes_in_read_only_mode() {
         return;
     };
     let sequence = format!(
-        "kestrel_test_seq_{}_{}",
+        "anvil_test_seq_{}_{}",
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -258,10 +258,10 @@ async fn blocks_writes_in_read_only_mode() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn cancels_queries_and_reuses_the_connection() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
@@ -312,10 +312,10 @@ async fn cancels_queries_and_reuses_the_connection() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn runs_multi_statement_scripts() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
@@ -342,7 +342,7 @@ async fn runs_multi_statement_scripts() {
     assert!(matches!(
         read_only
             .execute(QueryRequest::new(
-                "SELECT 1; CREATE TABLE kestrel_should_not_exist (id int)"
+                "SELECT 1; CREATE TABLE anvil_should_not_exist (id int)"
             ))
             .await,
         Err(CoreError::ReadOnlyViolation(_))
@@ -350,16 +350,16 @@ async fn runs_multi_statement_scripts() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn reports_invalid_sql_as_query_errors() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
     let error = provider
         .execute(QueryRequest::new(
-            "SELECT * FROM kestrel_table_that_does_not_exist",
+            "SELECT * FROM anvil_table_that_does_not_exist",
         ))
         .await
         .expect_err("missing table must fail");
@@ -385,14 +385,14 @@ fn editable_target(result: &TabularResult) -> Arc<EditTarget> {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn inline_edit_happy_path_and_alias_swap() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
-    let table = format!("kestrel_edit_{}", unique_suffix());
+    let table = format!("anvil_edit_{}", unique_suffix());
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE {table} (id int PRIMARY KEY, name text NOT NULL, score int NULL, note text NULL)"
@@ -503,18 +503,18 @@ async fn inline_edit_happy_path_and_alias_swap() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn inline_edit_rejects_views_and_trigger_failures_roll_back() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
     let suffix = unique_suffix();
-    let table = format!("kestrel_edit_{suffix}");
-    let view = format!("kestrel_edit_view_{suffix}");
-    let function = format!("kestrel_edit_fn_{suffix}");
-    let trigger = format!("kestrel_edit_trg_{suffix}");
+    let table = format!("anvil_edit_{suffix}");
+    let view = format!("anvil_edit_view_{suffix}");
+    let function = format!("anvil_edit_fn_{suffix}");
+    let trigger = format!("anvil_edit_trg_{suffix}");
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE {table} (id int PRIMARY KEY, name text NOT NULL)"
@@ -610,14 +610,14 @@ async fn inline_edit_rejects_views_and_trigger_failures_roll_back() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn inline_edit_conflict_rolls_back_batch() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
-    let table = format!("kestrel_edit_{}", unique_suffix());
+    let table = format!("anvil_edit_{}", unique_suffix());
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE {table} (id int PRIMARY KEY, name text NOT NULL)"
@@ -684,14 +684,14 @@ async fn inline_edit_conflict_rolls_back_batch() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn explain_dml_rolls_back_and_keeps_connection_clean() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
-    let table = format!("kestrel_explain_{}", unique_suffix());
+    let table = format!("anvil_explain_{}", unique_suffix());
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE {table} (id int PRIMARY KEY, name text NOT NULL)"
@@ -751,14 +751,14 @@ async fn explain_dml_rolls_back_and_keeps_connection_clean() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn explain_rejects_multi_statement_script_and_keeps_table() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
-    let table = format!("kestrel_explain_multi_{}", unique_suffix());
+    let table = format!("anvil_explain_multi_{}", unique_suffix());
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE {table} (id int PRIMARY KEY)"
@@ -788,10 +788,10 @@ async fn explain_rejects_multi_statement_script_and_keeps_table() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn explain_uses_dedicated_connection_and_preserves_open_transaction() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
@@ -801,7 +801,7 @@ async fn explain_uses_dedicated_connection_and_preserves_open_transaction() {
         .expect("begin transaction");
     provider
         .execute(QueryRequest::new(
-            "SET LOCAL application_name = 'kestrel_explain_tx'",
+            "SET LOCAL application_name = 'anvil_explain_tx'",
         ))
         .await
         .expect("set transaction-local setting");
@@ -818,7 +818,7 @@ async fn explain_uses_dedicated_connection_and_preserves_open_transaction() {
         ))
         .await
         .expect("query on the console connection");
-    assert_eq!(text(&check.rows[0][0]), "kestrel_explain_tx");
+    assert_eq!(text(&check.rows[0][0]), "anvil_explain_tx");
 
     provider
         .execute(QueryRequest::new("ROLLBACK"))
@@ -827,13 +827,13 @@ async fn explain_uses_dedicated_connection_and_preserves_open_transaction() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn user_transaction_rollback_and_commit_survive_selects() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
-    let table = format!("kestrel_tx_{}", unique_suffix());
+    let table = format!("anvil_tx_{}", unique_suffix());
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE {table} (id int PRIMARY KEY, name text NOT NULL)"
@@ -907,13 +907,13 @@ async fn user_transaction_rollback_and_commit_survive_selects() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn begin_read_only_stays_read_only_across_selects() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
-    let table = format!("kestrel_read_only_tx_{}", unique_suffix());
+    let table = format!("anvil_read_only_tx_{}", unique_suffix());
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE {table} (id int PRIMARY KEY)"
@@ -962,10 +962,10 @@ async fn begin_read_only_stays_read_only_across_selects() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn user_transaction_select_cursor_truncates_and_keeps_transaction_open() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
@@ -975,7 +975,7 @@ async fn user_transaction_select_cursor_truncates_and_keeps_transaction_open() {
         .expect("begin");
     provider
         .execute(QueryRequest::new(
-            "SET LOCAL application_name = 'kestrel_cursor_tx'",
+            "SET LOCAL application_name = 'anvil_cursor_tx'",
         ))
         .await
         .expect("set transaction-local setting");
@@ -997,7 +997,7 @@ async fn user_transaction_select_cursor_truncates_and_keeps_transaction_open() {
         ))
         .await
         .expect("transaction must remain open after truncated select");
-    assert_eq!(text(&check.rows[0][0]), "kestrel_cursor_tx");
+    assert_eq!(text(&check.rows[0][0]), "anvil_cursor_tx");
 
     provider
         .execute(QueryRequest::new("ROLLBACK"))
@@ -1006,10 +1006,10 @@ async fn user_transaction_select_cursor_truncates_and_keeps_transaction_open() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn user_transaction_supports_params_trailing_semicolon_show_and_explain() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
@@ -1019,7 +1019,7 @@ async fn user_transaction_supports_params_trailing_semicolon_show_and_explain() 
         .expect("begin");
     provider
         .execute(QueryRequest::new(
-            "SET LOCAL application_name = 'kestrel_tx_probe'",
+            "SET LOCAL application_name = 'anvil_tx_probe'",
         ))
         .await
         .expect("set transaction-local setting");
@@ -1063,7 +1063,7 @@ async fn user_transaction_supports_params_trailing_semicolon_show_and_explain() 
         .await
         .expect("transaction must remain open after show and explain");
     assert_eq!(check.row_count(), 1);
-    assert_eq!(text(&check.rows[0][0]), "kestrel_tx_probe");
+    assert_eq!(text(&check.rows[0][0]), "anvil_tx_probe");
 
     provider
         .execute(QueryRequest::new("ROLLBACK"))
@@ -1072,10 +1072,10 @@ async fn user_transaction_supports_params_trailing_semicolon_show_and_explain() 
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn failed_select_aborts_user_transaction_until_rollback() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
 
@@ -1109,13 +1109,13 @@ async fn failed_select_aborts_user_transaction_until_rollback() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn autocommit_select_still_resolves_editability() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
-    let table = format!("kestrel_edit_auto_{}", unique_suffix());
+    let table = format!("anvil_edit_auto_{}", unique_suffix());
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE {table} (id int PRIMARY KEY, name text NOT NULL)"
@@ -1171,13 +1171,13 @@ async fn autocommit_select_still_resolves_editability() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn non_portal_select_inside_transaction_skips_editability_resolution() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
-    let table = format!("kestrel_edit_call_{}", unique_suffix());
+    let table = format!("anvil_edit_call_{}", unique_suffix());
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE {table} (id int PRIMARY KEY, call text NOT NULL)"
@@ -1218,13 +1218,13 @@ async fn non_portal_select_inside_transaction_skips_editability_resolution() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn autocommit_portal_respects_default_transaction_read_only() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
-    let sequence = format!("kestrel_default_ro_seq_{}", unique_suffix());
+    let sequence = format!("anvil_default_ro_seq_{}", unique_suffix());
     provider
         .execute(QueryRequest::new(format!("CREATE SEQUENCE {sequence}")))
         .await
@@ -1311,13 +1311,13 @@ async fn drop_object_inspection_schema(provider: &PostgresProvider, schema: &str
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn describes_objects_with_composite_keys_indexes_and_defaults() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
-    let schema = format!("kestrel_obj_{}", unique_suffix());
+    let schema = format!("anvil_obj_{}", unique_suffix());
     create_object_inspection_schema(&provider, &schema).await;
 
     let parents = provider
@@ -1388,13 +1388,13 @@ async fn describes_objects_with_composite_keys_indexes_and_defaults() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn loads_diagrams_for_schema_and_table_scopes() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
-    let schema = format!("kestrel_diag_{}", unique_suffix());
+    let schema = format!("anvil_diag_{}", unique_suffix());
     create_object_inspection_schema(&provider, &schema).await;
 
     let diagram = provider
@@ -1449,10 +1449,10 @@ async fn loads_diagrams_for_schema_and_table_scopes() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn sessions_isolate_set_temp_tables_and_open_transactions() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
     let provider = Arc::new(provider);
@@ -1467,13 +1467,13 @@ async fn sessions_isolate_set_temp_tables_and_open_transactions() {
 
     session_a
         .execute(QueryRequest::new(
-            "SET application_name = 'kestrel_session_a'",
+            "SET application_name = 'anvil_session_a'",
         ))
         .await
         .expect("set application_name on session a");
     session_b
         .execute(QueryRequest::new(
-            "SET application_name = 'kestrel_session_b'",
+            "SET application_name = 'anvil_session_b'",
         ))
         .await
         .expect("set application_name on session b");
@@ -1485,23 +1485,23 @@ async fn sessions_isolate_set_temp_tables_and_open_transactions() {
         .execute(QueryRequest::new("SHOW application_name"))
         .await
         .expect("show application_name on session b");
-    assert_eq!(text(&a_name.rows[0][0]), "kestrel_session_a");
-    assert_eq!(text(&b_name.rows[0][0]), "kestrel_session_b");
+    assert_eq!(text(&a_name.rows[0][0]), "anvil_session_a");
+    assert_eq!(text(&b_name.rows[0][0]), "anvil_session_b");
 
     session_a
         .execute(QueryRequest::new(
-            "CREATE TEMP TABLE kestrel_session_only (id int)",
+            "CREATE TEMP TABLE anvil_session_only (id int)",
         ))
         .await
         .expect("create temp table on session a");
     session_a
         .execute(QueryRequest::new(
-            "INSERT INTO kestrel_session_only VALUES (1)",
+            "INSERT INTO anvil_session_only VALUES (1)",
         ))
         .await
         .expect("insert into temp table on session a");
     let b_isolated = session_b
-        .execute(QueryRequest::new("SELECT * FROM kestrel_session_only"))
+        .execute(QueryRequest::new("SELECT * FROM anvil_session_only"))
         .await;
     assert!(
         matches!(b_isolated, Err(CoreError::Query(_))),
@@ -1510,13 +1510,13 @@ async fn sessions_isolate_set_temp_tables_and_open_transactions() {
 
     session_b
         .execute(QueryRequest::new(
-            "CREATE TEMP TABLE kestrel_session_only (id int)",
+            "CREATE TEMP TABLE anvil_session_only (id int)",
         ))
         .await
         .expect("create same-named temp table on session b");
     session_b
         .execute(QueryRequest::new(
-            "INSERT INTO kestrel_session_only VALUES (99)",
+            "INSERT INTO anvil_session_only VALUES (99)",
         ))
         .await
         .expect("insert into temp table on session b");
@@ -1527,7 +1527,7 @@ async fn sessions_isolate_set_temp_tables_and_open_transactions() {
         .expect("begin transaction on session a");
     session_a
         .execute(QueryRequest::new(
-            "INSERT INTO kestrel_session_only VALUES (2)",
+            "INSERT INTO anvil_session_only VALUES (2)",
         ))
         .await
         .expect("insert inside session a transaction");
@@ -1539,13 +1539,13 @@ async fn sessions_isolate_set_temp_tables_and_open_transactions() {
         .expect("rollback outside a transaction only issues a warning");
     let a_count = session_a
         .execute(QueryRequest::new(
-            "SELECT count(*) AS n FROM kestrel_session_only",
+            "SELECT count(*) AS n FROM anvil_session_only",
         ))
         .await
         .expect("count on session a");
     let b_count = session_b
         .execute(QueryRequest::new(
-            "SELECT count(*) AS n FROM kestrel_session_only",
+            "SELECT count(*) AS n FROM anvil_session_only",
         ))
         .await
         .expect("count on session b");
@@ -1558,7 +1558,7 @@ async fn sessions_isolate_set_temp_tables_and_open_transactions() {
         .expect("commit transaction on session a");
     let a_after = session_a
         .execute(QueryRequest::new(
-            "SELECT count(*) AS n FROM kestrel_session_only",
+            "SELECT count(*) AS n FROM anvil_session_only",
         ))
         .await
         .expect("count after commit on session a");
@@ -1570,14 +1570,14 @@ async fn sessions_isolate_set_temp_tables_and_open_transactions() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn dropping_a_session_rolls_back_its_uncommitted_transaction() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
     let provider = Arc::new(provider);
-    let table = format!("kestrel_session_drop_{}", unique_suffix());
+    let table = format!("anvil_session_drop_{}", unique_suffix());
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE {table} (id int PRIMARY KEY, name text NOT NULL)"
@@ -1649,10 +1649,10 @@ async fn dropping_a_session_rolls_back_its_uncommitted_transaction() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_TEST_POSTGRES_URL"]
+#[ignore = "requires ANVIL_TEST_POSTGRES_URL"]
 async fn disconnect_closes_all_sessions() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_TEST_POSTGRES_URL is not set");
+        eprintln!("skipping: ANVIL_TEST_POSTGRES_URL is not set");
         return;
     };
     let provider = Arc::new(provider);

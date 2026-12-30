@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use kestrel_core::{
+use anvil_core::{
     AgentEvent, AgentFocus, AgentOutcome, AgentRequest, AgentScope, ChatRole, CoreError,
     CoreResult, Evidence, ScopedConnection, ServiceKind, SqlProposal, TableRef, ToolCallingSupport,
 };
@@ -771,11 +771,11 @@ fn focus_context(focus: Option<&AgentFocus>, scope: &AgentScope) -> Option<Strin
             match in_scope_connection(scope, *connection) {
                 Some(scoped) => {
                     lines.push(format!(
-                        "Focused Kubernetes connection: {} ({})",
+                        "Focused resource connection: {} ({})",
                         scoped.alias, scoped.profile.name
                     ));
                 }
-                None => lines.push("Focused Kubernetes connection is not in scope.".to_string()),
+                None => lines.push("Focused resource connection is not in scope.".to_string()),
             }
             if let Some(kind) = non_empty(kind.as_deref()) {
                 lines.push(format!(
@@ -919,8 +919,8 @@ fn focus_context(focus: Option<&AgentFocus>, scope: &AgentScope) -> Option<Strin
 
 fn build_system_prompt(request: &AgentRequest) -> String {
     let mut prompt = format!(
-        "You are Kestrel Copilot, an AI assistant for SQL, data discovery and infrastructure \
-         diagnostics inside Kestrel.\n\
+        "You are Anvil Copilot, an AI assistant for SQL, data discovery and infrastructure \
+         diagnostics inside Anvil.\n\
          Environment scope: {}. Only the connections listed below are available; address \
          connections by their alias (c1, c2, ...) in tool calls.\n\
          Connections:\n{}\n",
@@ -969,12 +969,6 @@ fn build_system_prompt(request: &AgentRequest) -> String {
              queues; quorum/non-classic blocked, explicit per-call approval required)\n",
         );
     }
-    if policy::scope_has_kind(&request.scope, ServiceKind::Kubernetes) {
-        prompt.push_str(
-            "- Kubernetes: k8s_find, k8s_describe (describe text only, no YAML), k8s_logs (previous \
-             instance logs supported; Prod approval required)\n",
-        );
-    }
     if policy::scope_has_kind(&request.scope, ServiceKind::Redis) {
         prompt.push_str(
             "- Redis: redis_scan, redis_get (Prod approval and row-value policy apply), redis_info\n",
@@ -987,16 +981,10 @@ fn build_system_prompt(request: &AgentRequest) -> String {
              apply)\n",
         );
     }
-    if policy::scope_has_kind(&request.scope, ServiceKind::Minio) {
+    if policy::scope_has_kind(&request.scope, ServiceKind::S3) {
         prompt.push_str(
-            "- MinIO object storage: s3_list, s3_read_text (UTF-8 text only; Prod approval and \
+            "- S3 object storage: s3_list, s3_read_text (UTF-8 text only; Prod approval and \
              row-value policy apply)\n",
-        );
-    }
-    if policy::scope_has_kind(&request.scope, ServiceKind::Jenkins) {
-        prompt.push_str(
-            "- Jenkins CI/CD: ci_list_jobs, ci_list_builds, ci_describe_build, ci_build_log (Prod \
-             approval required for logs)\n",
         );
     }
     prompt.push_str(
@@ -1006,13 +994,12 @@ fn build_system_prompt(request: &AgentRequest) -> String {
            - Evidence: cite supporting facts strictly as [E1], [E2], ... using only returned \
              evidence IDs\n\
            - Alternatives ruled out / what wasn't checked / next steps\n\
-         - Queue-to-workload name matching is a hypothesis unless consumer peer hosts or pod logs \
-         confirm it.\n\
+         - Queue-to-consumer name matching is a hypothesis unless consumer peer hosts or \
+         application logs confirm it.\n\
          - If evidence is insufficient or inconclusive, say so explicitly and state what was not \
          checked.\n\
          \nStuck-queue branching guidance:\n\
-         - 0 consumers -> inspect matching pod/deployment health, previous pod logs, and recent \
-         Jenkins builds.\n\
+         - 0 consumers -> inspect recent Jenkins builds and queued messages.\n\
          - High unacked messages -> inspect SQL activity (sql_activity) and Redis state for \
          blocking or latency.\n\
          - Healthy consumers with publish rate far above deliver rate -> likely capacity/overload \
@@ -1025,7 +1012,7 @@ fn build_system_prompt(request: &AgentRequest) -> String {
              row-like data); use metadata and diagnostic tools only (sql_list_tables, \
              sql_search_schema, sql_describe, sql_explain, sql_activity, mongo_list_databases, \
              mongo_list_collections, mongo_list_indexes, scans, lists, INFO, queue_list, \
-             queue_describe). Logs (k8s_logs, ci_build_log) are exempt from this block and remain \
+             queue_describe). Logs (ci_build_log) are exempt from this block and remain \
              allowed with best-effort secret redaction and Prod approval, though they may still \
              contain sensitive values.\n",
         );
@@ -1314,7 +1301,7 @@ async fn run_sql_only_fallback(
         redact::redact_secrets(&schema_sections.join("\n\n"))
     };
     let mut system = format!(
-        "You are Kestrel Copilot in SQL-only mode. Tool calling is not available for the \
+        "You are Anvil Copilot in SQL-only mode. Tool calling is not available for the \
          configured model, so answer using only the connection metadata and schema context \
          below. Do not invent tables or columns; if schema context is missing, say what metadata \
          is needed. Provide safe, read-only SQL when asked for a query and explain assumptions.\n\

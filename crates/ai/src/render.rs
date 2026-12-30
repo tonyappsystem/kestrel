@@ -1,6 +1,6 @@
 //! Compact, token-efficient renderers for tool evidence.
 
-use kestrel_core::{
+use anvil_core::{
     CellValue, Dialect, ExecutionPlan, ExplainMode, NodeKind, ObjectDetails, TabularResult,
 };
 
@@ -370,7 +370,7 @@ pub(crate) fn render_plan(plan: &ExecutionPlan) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::{
+    use anvil_core::{
         ColumnMeta, ForeignKey, ObjectColumn, ObjectIndex, PlanCost, PlanNode, PlanRows,
     };
 
@@ -574,7 +574,7 @@ mod tests {
             mode: ExplainMode::Estimated,
             dialect: Dialect::Postgres,
             nodes: vec![PlanNode {
-                id: kestrel_core::NodeId(0),
+                id: anvil_core::NodeId(0),
                 parent: None,
                 children: vec![],
                 depth: 0,
@@ -602,7 +602,7 @@ mod tests {
                 details: Vec::new(),
                 warnings: Vec::new(),
             }],
-            roots: vec![kestrel_core::NodeId(0)],
+            roots: vec![anvil_core::NodeId(0)],
             total_cost: Some(10.0),
             execution_ms: None,
             planning_ms: None,
@@ -610,7 +610,7 @@ mod tests {
             bottlenecks: Vec::new(),
             missing_indexes: Vec::new(),
             raw_plan: "[]".to_string(),
-            raw_format: kestrel_core::PlanFormat::Json,
+            raw_format: anvil_core::PlanFormat::Json,
             parse_error: None,
         };
         let rendered = render_plan(&plan);

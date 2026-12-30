@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use kestrel_core::{
+use anvil_core::{
     AgentEvent, AgentFocus, AgentRequest, CoreError, CoreResult, Evidence, ServiceKind,
 };
 use serde_json::{Value, json};
@@ -47,90 +47,11 @@ const QUEUE_INCIDENT_KEYWORDS: &[&str] = &[
     "birik",
 ];
 
-const GENERIC_TOKENS: &[&str] = &[
-    "the",
-    "and",
-    "for",
-    "with",
-    "that",
-    "this",
-    "are",
-    "was",
-    "were",
-    "has",
-    "have",
-    "not",
-    "why",
-    "what",
-    "how",
-    "queue",
-    "queues",
-    "kuyruk",
-    "stuck",
-    "takildi",
-    "takıldı",
-    "backlog",
-    "unacked",
-    "consume",
-    "consumes",
-    "consumer",
-    "consumers",
-    "dead",
-    "letter",
-    "dlq",
-    "error",
-    "errors",
-    "failed",
-    "failing",
-    "recent",
-    "latest",
-    "messages",
-    "message",
-    "rabbitmq",
-    "rabbit",
-    "pod",
-    "pods",
-    "log",
-    "logs",
-    "deployment",
-    "deployments",
-    "service",
-    "services",
-    "check",
-    "inspect",
-    "diagnose",
-    "please",
-    "help",
-    "birik",
-    "doldu",
-    "dolan",
-    "mesaj",
-    "mesajlar",
-    "tukendi",
-    "tükendi",
-];
-
 fn prompt_mentions_queue_problem(prompt: &str) -> bool {
     let lower = prompt.to_lowercase();
     QUEUE_INCIDENT_KEYWORDS
         .iter()
         .any(|keyword| lower.contains(keyword))
-}
-
-fn matching_token(focus_queue: Option<&str>, prompt: &str) -> Option<String> {
-    let candidates = focus_queue.into_iter().chain(std::iter::once(prompt));
-    for candidate in candidates {
-        let mut tokens = candidate
-            .split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
-            .map(|word| word.trim_matches('_').to_lowercase())
-            .filter(|word| word.len() >= 3)
-            .collect::<Vec<_>>();
-        tokens.retain(|token| !GENERIC_TOKENS.contains(&token.as_str()));
-        if let Some(token) = tokens.into_iter().next() {
-            return Some(token);
-        }
-    }
-    None
 }
 
 fn push_task(tasks: &mut Vec<PackTask>, name: &'static str, args: Value) {
@@ -236,47 +157,9 @@ pub(crate) async fn maybe_collect_queue_evidence_pack(
         }
     }
 
-    let workload_token = matching_token(focus_queue.as_deref(), &request.prompt);
-
-    // 2. Kubernetes across every connection in scope: unhealthy pods plus name-token workload
-    //    matches.
+    // 2. Jenkins across every connection in scope: latest/failed job statuses.
     for scoped in policy::in_scope_connections(&request.scope)
-        .filter(|connection| connection.profile.kind == ServiceKind::Kubernetes)
-    {
-        push_task(
-            &mut tasks,
-            "k8s_find",
-            json!({
-                "connection": scoped.alias,
-                "kind": "pods",
-                "unhealthy": true,
-            }),
-        );
-        if let Some(token) = workload_token.as_deref() {
-            push_task(
-                &mut tasks,
-                "k8s_find",
-                json!({
-                    "connection": scoped.alias,
-                    "kind": "pods",
-                    "name": token,
-                }),
-            );
-            push_task(
-                &mut tasks,
-                "k8s_find",
-                json!({
-                    "connection": scoped.alias,
-                    "kind": "deployments",
-                    "name": token,
-                }),
-            );
-        }
-    }
-
-    // 3. Jenkins across every connection in scope: latest/failed job statuses.
-    for scoped in policy::in_scope_connections(&request.scope)
-        .filter(|connection| connection.profile.kind == ServiceKind::Jenkins)
+        .filter(|_| false)
     {
         push_task(
             &mut tasks,
@@ -406,13 +289,12 @@ pub(crate) async fn maybe_collect_queue_evidence_pack(
     }
     summary.push_str(
         "\nStuck-queue branching hints:\n\
-         - 0 consumers -> inspect matching pod/deployment health, previous pod logs, and recent \
-         Jenkins builds.\n\
+         - 0 consumers -> inspect recent Jenkins builds and job diagnostics.\n\
          - High unacked messages -> inspect SQL activity (sql_activity) and Redis state for \
          blocking/latency.\n\
          - Healthy consumers with publish rate far above deliver rate -> likely capacity/overload.\n\
-         - Queue-to-workload name matches are hypotheses unless consumer peer hosts or pod logs \
-         confirm them.\n\
+         - Queue-to-consumer name matches are hypotheses unless consumer peer hosts or \
+         application logs confirm them.\n\
          Cite returned evidence strictly as [E1], [E2], ... and state what was not checked if \
          evidence is insufficient.\n",
     );

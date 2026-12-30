@@ -1,11 +1,11 @@
 //! A dock tab describing one saved connection.
 
+use anvil_core::{ConnectionProfile, Environment};
 use gpui_kit::component::dock::{BasePanel, Panel as DockPanel, PanelEvent, TitleStyle};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{ConnectionProfile, Environment};
 use uuid::Uuid;
 
 use crate::connection_color;
@@ -155,7 +155,7 @@ impl Render for ConnectionPanel {
         let read_only = self.profile.read_only;
         let kind = self.profile.kind;
         let host = if self.profile.host.trim().is_empty() {
-            "Use kubeconfig".to_string()
+            "—".to_string()
         } else {
             self.profile.host.clone()
         };

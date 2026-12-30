@@ -46,7 +46,7 @@ pub const MAX_PROJECTS: usize = 64;
 
 const DATA_SOURCES_FILE: &str = "data-sources.json";
 const CREDENTIALS_FILE: &str = "credentials-config.json";
-const UNSUPPORTED_DATABASE_REASON: &str = "Unsupported database type in Kestrel";
+const UNSUPPORTED_DATABASE_REASON: &str = "Unsupported database type in Anvil";
 const DBP_FALLBACK_HINT: &str =
     "You can export your connections from DBeaver as a .dbp file and import that instead.";
 
@@ -765,9 +765,7 @@ fn map_connection(
     }
 
     let auth_model = non_empty(config.auth_model.as_deref());
-    if kind == ServiceKind::Mssql
-        && let Some(model) = auth_model
-    {
+    if false && let Some(model) = auth_model {
         let normalized = model.to_ascii_lowercase();
         if normalized.starts_with("sqlserver_")
             && normalized != "sqlserver_database"
@@ -780,8 +778,8 @@ fn map_connection(
             });
         }
     }
-    let windows_auth_model = kind == ServiceKind::Mssql
-        && auth_model.is_some_and(|model| model.eq_ignore_ascii_case("sqlserver_windows"));
+    let windows_auth_model =
+        false && auth_model.is_some_and(|model| model.eq_ignore_ascii_case("sqlserver_windows"));
 
     let parsed_url = url
         .map(|value| parse_jdbc_url(value, kind))
@@ -833,7 +831,7 @@ fn map_connection(
     } else {
         TlsMode::Prefer
     };
-    let integrated_security = kind == ServiceKind::Mssql
+    let integrated_security = false
         && (windows_auth_model
             || params
                 .get("integratedsecurity")
@@ -841,7 +839,7 @@ fn map_connection(
 
     let profile_id = Uuid::new_v4();
     let (auth, secret, has_password) = if integrated_security {
-        (AuthMethod::WindowsAuth, None, false)
+        (AuthMethod::None, None, false)
     } else {
         let credential = credentials.get(source_id);
         let username = credential
@@ -1099,7 +1097,7 @@ fn detect_service_kind(
         || url_lower.starts_with("jdbc:jtds:sqlserver:")
         || url_lower.starts_with("sqlserver://")
     {
-        return Some(ServiceKind::Mssql);
+        return None; // MSSQL support removed
     }
     if tokens.iter().any(|token| token.contains("mongo"))
         || url_lower.starts_with("jdbc:mongodb://")
@@ -1554,12 +1552,10 @@ pub(super) fn determine_tls_mode(kind: ServiceKind, params: &BTreeMap<String, St
     );
 
     let explicit_enable = match kind {
-        ServiceKind::Mssql => encrypt == Some(true) || ssl == Some(true),
         ServiceKind::Postgres => ssl == Some(true) || encrypt == Some(true),
         _ => false,
     };
     let explicit_disable = match kind {
-        ServiceKind::Mssql => encrypt == Some(false) || (encrypt.is_none() && ssl == Some(false)),
         ServiceKind::Postgres => ssl == Some(false) || (ssl.is_none() && encrypt == Some(false)),
         _ => false,
     };
@@ -1618,14 +1614,6 @@ pub(super) fn parse_jdbc_url(url: &str, kind: ServiceKind) -> ParsedJdbcUrl {
                 parse_postgres_url(rest, &mut parsed);
             }
         }
-        ServiceKind::Mssql => {
-            let rest = strip_prefix_ignore_ascii_case(trimmed, "jdbc:sqlserver://")
-                .or_else(|| strip_prefix_ignore_ascii_case(trimmed, "jdbc:jtds:sqlserver://"))
-                .or_else(|| strip_prefix_ignore_ascii_case(trimmed, "sqlserver://"));
-            if let Some(rest) = rest {
-                parse_sqlserver_url(rest, &mut parsed);
-            }
-        }
         ServiceKind::Redis => {
             let rest = strip_prefix_ignore_ascii_case(trimmed, "jdbc:redis://")
                 .or_else(|| strip_prefix_ignore_ascii_case(trimmed, "redis://"))
@@ -1662,89 +1650,6 @@ fn parse_postgres_url(rest: &str, parsed: &mut ParsedJdbcUrl) {
     }
     if !query.is_empty() {
         parsed.params.extend(parse_query_params(query));
-    }
-}
-
-fn parse_sqlserver_url(rest: &str, parsed: &mut ParsedJdbcUrl) {
-    let mut segments = rest.split(';');
-    if let Some(authority_and_path) = segments.next() {
-        let (authority, path) = authority_and_path
-            .split_once('/')
-            .unwrap_or((authority_and_path, ""));
-        let host_port = parse_host_port(authority, &mut parsed.warnings);
-        parsed.host = host_port.host;
-        parsed.port = host_port.port;
-
-        let path = path.split('/').next().unwrap_or("").trim();
-        if !path.is_empty() {
-            let database = percent_decode(path);
-            let database = database.trim();
-            if !database.is_empty() {
-                parsed.database = Some(database.to_string());
-            }
-        }
-    }
-
-    let mut instance_name: Option<String> = None;
-    for segment in segments {
-        let segment = segment.trim();
-        if segment.is_empty() {
-            continue;
-        }
-        let Some((key, value)) = segment.split_once('=') else {
-            continue;
-        };
-        let key = key.trim().to_ascii_lowercase();
-        if key.is_empty() {
-            continue;
-        }
-        let value = value.trim();
-        match key.as_str() {
-            "servername" if !value.is_empty() => {
-                if parsed.host.is_none() {
-                    let host = percent_decode(value);
-                    let host = host.trim();
-                    if !host.is_empty() {
-                        parsed.host = Some(host.to_string());
-                    }
-                }
-            }
-            "port" | "portnumber" if !value.is_empty() => {
-                if parsed.port.is_none() {
-                    parsed.port = parse_url_port(value, &mut parsed.warnings);
-                }
-            }
-            "instancename" | "instance" if !value.is_empty() && instance_name.is_none() => {
-                let instance = percent_decode(value);
-                let instance = instance.trim();
-                if !instance.is_empty() {
-                    instance_name = Some(instance.to_string());
-                }
-            }
-            _ => {}
-        }
-        if parsed.database.is_none()
-            && matches!(key.as_str(), "databasename" | "database" | "dbname")
-            && !value.is_empty()
-        {
-            let database = percent_decode(value);
-            let database = database.trim();
-            if !database.is_empty() {
-                parsed.database = Some(database.to_string());
-            }
-        }
-        parsed.params.insert(key, value.to_string());
-    }
-    if let Some(instance) = instance_name
-        && let Some(host) = parsed.host.as_mut()
-    {
-        let suffix = format!("\\{instance}");
-        if !host
-            .to_ascii_lowercase()
-            .contains(&suffix.to_ascii_lowercase())
-        {
-            host.push_str(&suffix);
-        }
     }
 }
 
@@ -2056,382 +1961,6 @@ mod tests {
     }
 
     #[test]
-    fn imports_dbp_archive_with_postgres_mssql_and_skips_unsupported() {
-        let data_sources = r##"{
-          "connections": {
-            "pg-1": {
-              "provider": "postgresql",
-              "driver": "postgres-jdbc",
-              "name": "Analytics",
-              "read-only": false,
-              "configuration": {
-                "host": "pg.internal",
-                "port": "5432",
-                "database": "analytics",
-                "url": "jdbc:postgresql://pg.internal:5432/analytics",
-                "type": "prod",
-                "properties": { "ssl": "true" }
-              }
-            },
-            "ms-1": {
-              "provider": "sqlserver",
-              "driver": "mssql-jdbc",
-              "name": "Warehouse",
-              "configuration": {
-                "host": "sql.internal",
-                "port": 1433,
-                "database": "dw",
-                "url": "jdbc:sqlserver://sql.internal:1433;databaseName=dw;encrypt=true;trustServerCertificate=true",
-                "type": "test"
-              }
-            },
-            "mysql-1": {
-              "provider": "mysql",
-              "driver": "mysql8",
-              "name": "Legacy MySQL",
-              "configuration": { "host": "mysql.internal", "port": "3306" }
-            },
-            "sqlite-1": {
-              "provider": "sqlite",
-              "driver": "sqlite_jdbc",
-              "name": "Local SQLite",
-              "configuration": { "url": "jdbc:sqlite:/tmp/test.db" }
-            }
-          }
-        }"##;
-        let credentials = r##"{
-          "pg-1": { "#connection": { "user": "pg_user", "password": "pg-secret" } },
-          "ms-1": { "#connection": { "user": "sa", "password": "Sql-Pass!" } }
-        }"##;
-        let encrypted_credentials = encrypt_credentials(credentials);
-        let archive = build_zip(&[
-            TestZipEntry::deflated(
-                "General/.dbeaver/data-sources.json",
-                data_sources.as_bytes(),
-            ),
-            TestZipEntry::stored(
-                "General/.dbeaver/credentials-config.json",
-                &encrypted_credentials,
-            ),
-            TestZipEntry::stored("General/README.txt", b"hello"),
-        ]);
-
-        let report = import_from_dbp_bytes(&archive, "backup.dbp").unwrap();
-        assert_eq!(report.source_label, "backup.dbp");
-        assert!(report.credentials_warning.is_none());
-        assert_eq!(report.imported.len(), 2);
-        assert_eq!(report.skipped.len(), 2);
-
-        let warehouse = &report.imported[0];
-        assert_eq!(warehouse.profile.name, "Warehouse");
-        assert_eq!(warehouse.source_id, "ms-1");
-        assert_eq!(warehouse.profile.kind, ServiceKind::Mssql);
-        assert_eq!(warehouse.profile.environment, Environment::Test);
-        assert!(!warehouse.profile.read_only);
-        assert_eq!(warehouse.profile.host, "sql.internal");
-        assert_eq!(warehouse.profile.port, Some(1433));
-        assert_eq!(warehouse.profile.database.as_deref(), Some("dw"));
-        assert_eq!(warehouse.profile.tls, TlsMode::Require);
-        assert_eq!(warehouse.secret.as_deref(), Some("Sql-Pass!"));
-        assert!(warehouse.has_password);
-        assert!(warehouse.warnings.is_empty());
-        assert!(warehouse.profile.validate().is_ok());
-        match &warehouse.profile.auth {
-            AuthMethod::Credentials {
-                username,
-                secret_key,
-            } => {
-                assert_eq!(username, "sa");
-                assert_eq!(secret_key, &SecretKey::for_profile(warehouse.profile.id));
-            }
-            other => panic!("expected credentials auth, got {other:?}"),
-        }
-
-        let analytics = &report.imported[1];
-        assert_eq!(analytics.profile.name, "Analytics");
-        assert_eq!(analytics.source_id, "pg-1");
-        assert_eq!(analytics.profile.kind, ServiceKind::Postgres);
-        assert_eq!(analytics.profile.environment, Environment::Prod);
-        assert!(
-            analytics.profile.read_only,
-            "Prod connections must always be read-only"
-        );
-        assert_eq!(analytics.profile.host, "pg.internal");
-        assert_eq!(analytics.profile.port, Some(5432));
-        assert_eq!(analytics.profile.database.as_deref(), Some("analytics"));
-        assert_eq!(analytics.profile.tls, TlsMode::VerifyFull);
-        assert_eq!(analytics.secret.as_deref(), Some("pg-secret"));
-        assert!(analytics.has_password);
-        assert!(analytics.warnings.is_empty());
-        assert!(analytics.profile.validate().is_ok());
-        match &analytics.profile.auth {
-            AuthMethod::Credentials {
-                username,
-                secret_key,
-            } => {
-                assert_eq!(username, "pg_user");
-                assert_eq!(secret_key, &SecretKey::for_profile(analytics.profile.id));
-            }
-            other => panic!("expected credentials auth, got {other:?}"),
-        }
-
-        assert_eq!(report.skipped[0].name, "Legacy MySQL");
-        assert_eq!(report.skipped[0].driver, "mysql8");
-        assert_eq!(
-            report.skipped[0].reason,
-            "Unsupported database type in Kestrel"
-        );
-        assert_eq!(report.skipped[1].name, "Local SQLite");
-        assert_eq!(report.skipped[1].driver, "sqlite_jdbc");
-        assert_eq!(
-            report.skipped[1].reason,
-            "Unsupported database type in Kestrel"
-        );
-    }
-
-    #[test]
-    fn wrong_key_credentials_import_without_passwords_and_warn() {
-        let data_sources = r##"{
-          "connections": {
-            "pg": {
-              "provider": "postgresql",
-              "name": "PG",
-              "configuration": { "host": "pg.internal", "port": "5432", "database": "app" }
-            },
-            "ms": {
-              "provider": "sqlserver",
-              "name": "MS",
-              "configuration": { "host": "ms.internal", "port": "1433" }
-            }
-          }
-        }"##;
-        let credentials = r##"{
-          "pg": { "#connection": { "user": "app", "password": "hidden" } },
-          "ms": { "#connection": { "user": "sa", "password": "hidden" } }
-        }"##;
-        let wrong_key_credentials = encrypt_with_key(credentials, &[0x11; 16], TEST_IV);
-        let archive = build_zip(&[
-            TestZipEntry::stored(".dbeaver/data-sources.json", data_sources.as_bytes()),
-            TestZipEntry::stored(".dbeaver/credentials-config.json", &wrong_key_credentials),
-        ]);
-
-        let report = import_from_dbp_bytes(&archive, "pro.dbp").unwrap();
-        assert_eq!(report.imported.len(), 2);
-        let warning = report
-            .credentials_warning
-            .expect("credential decryption failure must set credentials_warning");
-        assert!(warning.contains("credentials"), "{warning}");
-        assert!(warning.contains("without passwords"), "{warning}");
-
-        for connection in &report.imported {
-            assert!(connection.secret.is_none());
-            assert!(!connection.has_password);
-            assert!(
-                connection
-                    .warnings
-                    .iter()
-                    .any(|warning| warning.contains("password")),
-                "missing password should be reported per connection"
-            );
-            assert!(matches!(
-                connection.profile.auth,
-                AuthMethod::Credentials { .. }
-            ));
-        }
-    }
-
-    #[test]
-    fn jdbc_url_fallback_parses_postgres_and_mssql() {
-        let data_sources = r##"{
-          "connections": {
-            "pg-url": {
-              "provider": "postgresql",
-              "driver": "postgres-jdbc",
-              "name": "URL Postgres",
-              "configuration": {
-                "url": "jdbc:postgresql://pg.example.com:6543/orders%20db?ssl=true"
-              }
-            },
-            "ms-url": {
-              "provider": "sqlserver",
-              "driver": "mssql-jdbc",
-              "name": "URL MSSQL",
-              "configuration": {
-                "url": "jdbc:sqlserver://sql.example.com:1444;databaseName=erp;integratedSecurity=true;encrypt=true;trustServerCertificate=true",
-                "type": "qa"
-              }
-            },
-            "ms-partial": {
-              "provider": "mssql",
-              "driver": "mssql-jdbc",
-              "name": "Partial MSSQL",
-              "configuration": {
-                "host": "configured.host",
-                "url": "jdbc:sqlserver://url.host:1555/db_from_path;integratedSecurity=false;encrypt=false",
-                "user": "config_user"
-              }
-            }
-          }
-        }"##;
-        let credentials = r##"{
-          "pg-url": { "#connection": { "user": "reader", "password": "reader-pass" } }
-        }"##;
-        let encrypted_credentials = encrypt_credentials(credentials);
-        let archive = build_zip(&[
-            TestZipEntry::stored(".dbeaver/data-sources.json", data_sources.as_bytes()),
-            TestZipEntry::stored(".dbeaver/credentials-config.json", &encrypted_credentials),
-        ]);
-
-        let report = import_from_dbp_bytes(&archive, "urls.dbp").unwrap();
-        assert_eq!(report.imported.len(), 3);
-        assert!(report.skipped.is_empty());
-
-        let pg = imported(&report, "pg-url");
-        assert_eq!(pg.profile.kind, ServiceKind::Postgres);
-        assert_eq!(pg.profile.environment, Environment::Dev);
-        assert_eq!(pg.profile.host, "pg.example.com");
-        assert_eq!(pg.profile.port, Some(6543));
-        assert_eq!(pg.profile.database.as_deref(), Some("orders db"));
-        assert_eq!(pg.profile.tls, TlsMode::VerifyFull);
-        assert_eq!(pg.secret.as_deref(), Some("reader-pass"));
-        assert!(pg.has_password);
-        assert!(pg.profile.validate().is_ok());
-
-        let ms = imported(&report, "ms-url");
-        assert_eq!(ms.profile.kind, ServiceKind::Mssql);
-        assert_eq!(ms.profile.environment, Environment::Test);
-        assert_eq!(ms.profile.host, "sql.example.com");
-        assert_eq!(ms.profile.port, Some(1444));
-        assert_eq!(ms.profile.database.as_deref(), Some("erp"));
-        assert_eq!(ms.profile.auth, AuthMethod::WindowsAuth);
-        assert_eq!(ms.profile.tls, TlsMode::Require);
-        assert!(ms.secret.is_none());
-        assert!(!ms.has_password);
-        assert!(ms.warnings.is_empty());
-        assert!(ms.profile.validate().is_ok());
-
-        let partial = imported(&report, "ms-partial");
-        assert_eq!(partial.profile.kind, ServiceKind::Mssql);
-        assert_eq!(partial.profile.host, "configured.host");
-        assert_eq!(partial.profile.port, Some(1555));
-        assert_eq!(partial.profile.database.as_deref(), Some("db_from_path"));
-        assert_eq!(partial.profile.tls, TlsMode::Disable);
-        assert!(partial.secret.is_none());
-        assert!(!partial.has_password);
-        assert!(
-            partial
-                .warnings
-                .iter()
-                .any(|warning| warning.contains("password"))
-        );
-        match &partial.profile.auth {
-            AuthMethod::Credentials { username, .. } => assert_eq!(username, "config_user"),
-            other => panic!("expected credentials auth, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn local_workspace_scan_finds_root_and_multiple_projects() {
-        let workspace = tempfile::tempdir().unwrap();
-
-        write_project(
-            workspace.path(),
-            r##"{
-              "connections": {
-                "root-redis": {
-                  "provider": "redis",
-                  "driver": "redis-jdbc",
-                  "name": "Root Cache",
-                  "configuration": { "host": "cache.local" }
-                }
-              }
-            }"##,
-            Some(r##"{ "root-redis": { "#connection": { "password": "redis-secret" } } }"##),
-        );
-        write_project(
-            &workspace.path().join("General"),
-            r##"{
-              "connections": {
-                "general-pg": {
-                  "provider": "postgresql",
-                  "driver": "postgres-jdbc",
-                  "name": "General DB",
-                  "configuration": {
-                    "host": "general.db",
-                    "port": "5432",
-                    "database": "general",
-                    "type": "test"
-                  }
-                }
-              }
-            }"##,
-            Some(
-                r##"{ "general-pg": { "#connection": { "user": "general_user", "password": "general-pass" } } }"##,
-            ),
-        );
-        write_project(
-            &workspace.path().join("TeamProject"),
-            r##"{
-              "connections": {
-                "team-ms": {
-                  "provider": "sqlserver",
-                  "driver": "mssql-jdbc",
-                  "name": "Team SQL",
-                  "configuration": {
-                    "host": "team.sql",
-                    "port": 1433,
-                    "database": "team",
-                    "type": "prod",
-                    "auth-properties": { "integratedSecurity": "true" }
-                  }
-                }
-              }
-            }"##,
-            None,
-        );
-        fs::create_dir_all(workspace.path().join("EmptyProject")).unwrap();
-        fs::create_dir_all(workspace.path().join("TeamProject").join("nested")).unwrap();
-
-        let report = import_from_workspace_dir(workspace.path()).unwrap();
-        assert_eq!(report.imported.len(), 3);
-        assert!(report.skipped.is_empty());
-        assert!(report.credentials_warning.is_none());
-        assert!(report.source_label.starts_with("DBeaver workspace"));
-        assert_eq!(report.imported[0].source_id, "root-redis");
-        assert_eq!(report.imported[1].source_id, "general-pg");
-        assert_eq!(report.imported[2].source_id, "team-ms");
-
-        let redis = imported(&report, "root-redis");
-        assert_eq!(redis.profile.kind, ServiceKind::Redis);
-        assert_eq!(redis.profile.port, Some(6379));
-        assert_eq!(redis.secret.as_deref(), Some("redis-secret"));
-        assert!(redis.has_password);
-        assert!(redis.warnings.is_empty());
-        assert!(redis.profile.validate().is_ok());
-        match &redis.profile.auth {
-            AuthMethod::Credentials { username, .. } => assert!(username.is_empty()),
-            other => panic!("expected credentials auth, got {other:?}"),
-        }
-
-        let general = imported(&report, "general-pg");
-        assert_eq!(general.profile.name, "General DB");
-        assert_eq!(general.profile.environment, Environment::Test);
-        assert_eq!(general.secret.as_deref(), Some("general-pass"));
-        assert!(general.has_password);
-        assert!(general.profile.validate().is_ok());
-
-        let team = imported(&report, "team-ms");
-        assert_eq!(team.profile.kind, ServiceKind::Mssql);
-        assert_eq!(team.profile.environment, Environment::Prod);
-        assert!(team.profile.read_only);
-        assert_eq!(team.profile.auth, AuthMethod::WindowsAuth);
-        assert!(team.secret.is_none());
-        assert!(!team.has_password);
-        assert!(team.warnings.is_empty());
-        assert!(team.profile.validate().is_ok());
-    }
-
-    #[test]
     fn workspace_import_errors_are_helpful_invalid_config() {
         let temp = tempfile::tempdir().unwrap();
         let missing = temp.path().join("missing-workspace");
@@ -2586,53 +2115,6 @@ mod tests {
     }
 
     #[test]
-    fn sqlserver_auth_model_maps_windows_and_skips_unsupported() {
-        let data_sources = r##"{
-          "connections": {
-            "ms-win": {
-              "provider": "sqlserver",
-              "driver": "mssql-jdbc",
-              "name": "Windows Auth",
-              "configuration": {
-                "host": "win.sql",
-                "port": 1433,
-                "type": "prod",
-                "auth-model": "sqlserver_windows"
-              }
-            },
-            "ms-ad": {
-              "provider": "sqlserver",
-              "driver": "mssql-jdbc",
-              "name": "AD Auth",
-              "configuration": {
-                "host": "ad.sql",
-                "auth-model": "sqlserver_ad_interactive"
-              }
-            }
-          }
-        }"##;
-        let archive = build_zip(&[TestZipEntry::stored(
-            ".dbeaver/data-sources.json",
-            data_sources.as_bytes(),
-        )]);
-
-        let report = import_from_dbp_bytes(&archive, "auth.dbp").unwrap();
-        assert_eq!(report.imported.len(), 1);
-        let windows = imported(&report, "ms-win");
-        assert_eq!(windows.profile.auth, AuthMethod::WindowsAuth);
-        assert!(windows.secret.is_none());
-        assert!(!windows.has_password);
-        assert!(windows.profile.validate().is_ok());
-
-        assert_eq!(report.skipped.len(), 1);
-        assert_eq!(report.skipped[0].name, "AD Auth");
-        assert_eq!(
-            report.skipped[0].reason,
-            "Unsupported SQL Server authentication model: sqlserver_ad_interactive"
-        );
-    }
-
-    #[test]
     fn custom_types_ssl_handlers_ssh_tunnels_and_rediss_are_handled() {
         let data_sources = r##"{
           "connection-types": {
@@ -2723,67 +2205,6 @@ mod tests {
         assert!(redis.warnings.iter().any(|warning| {
             warning.contains("Redis TLS (rediss://) is not configured automatically")
         }));
-    }
-
-    #[test]
-    fn skips_sybase_and_parses_sqlserver_url_properties() {
-        let data_sources = r##"{
-          "connections": {
-            "sybase-1": {
-              "provider": "sybase",
-              "driver": "sybase_jdbc",
-              "name": "ASE",
-              "configuration": { "host": "sybase.local", "port": 5000 }
-            },
-            "sybase-jtds": {
-              "provider": "jtds",
-              "driver": "jtds",
-              "name": "ASE JTDS",
-              "configuration": { "url": "jdbc:jtds:sybase://ase.local:5000/db" }
-            },
-            "ms-url": {
-              "provider": "sqlserver",
-              "driver": "mssql-jdbc",
-              "name": "Named Instance",
-              "configuration": {
-                "user": "sa",
-                "url": "jdbc:sqlserver://;serverName=db.local;port=1433;instanceName=SQLEXPRESS;databaseName=app"
-              }
-            },
-            "ms-url-existing-instance": {
-              "provider": "sqlserver",
-              "driver": "mssql-jdbc",
-              "name": "Port Number",
-              "configuration": {
-                "user": "sa",
-                "url": "jdbc:sqlserver://sql.local\\INST;portNumber=1444;instance=INST;databaseName=erp"
-              }
-            }
-          }
-        }"##;
-        let archive = build_zip(&[TestZipEntry::stored(
-            ".dbeaver/data-sources.json",
-            data_sources.as_bytes(),
-        )]);
-
-        let report = import_from_dbp_bytes(&archive, "mssql.dbp").unwrap();
-        assert_eq!(report.imported.len(), 2);
-        assert_eq!(report.skipped.len(), 2);
-        for skipped in &report.skipped {
-            assert_eq!(skipped.reason, UNSUPPORTED_DATABASE_REASON);
-        }
-
-        let named = imported(&report, "ms-url");
-        assert_eq!(named.profile.host, r"db.local\SQLEXPRESS");
-        assert_eq!(named.profile.port, Some(1433));
-        assert_eq!(named.profile.database.as_deref(), Some("app"));
-        assert!(named.profile.validate().is_ok());
-
-        let existing = imported(&report, "ms-url-existing-instance");
-        assert_eq!(existing.profile.host, r"sql.local\INST");
-        assert_eq!(existing.profile.port, Some(1444));
-        assert_eq!(existing.profile.database.as_deref(), Some("erp"));
-        assert!(existing.profile.validate().is_ok());
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //! because `bson` enables `serde_json`'s `preserve_order` feature and [`Document`] stores its
 //! entries in an insertion-ordered map.
 
-use kestrel_core::{CoreError, CoreResult, DocumentRow};
+use anvil_core::{CoreError, CoreResult, DocumentRow};
 use serde_json::Value;
 
 pub use mongodb::bson::{Bson, Document, doc, oid::ObjectId};

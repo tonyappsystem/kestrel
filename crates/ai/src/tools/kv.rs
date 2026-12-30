@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use kestrel_core::{ApprovalKind, CellValue, Environment, KeyValueProvider};
+use anvil_core::{ApprovalKind, CellValue, Environment, KeyValueProvider};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -17,7 +17,7 @@ const SCAN_BATCH: usize = 200;
 const SCAN_MAX_STEPS: usize = 20;
 
 async fn provider_for(
-    scoped: &kestrel_core::ScopedConnection,
+    scoped: &anvil_core::ScopedConnection,
     database: Option<u32>,
     state: &Arc<ToolRunState>,
     cancel: &CancellationToken,

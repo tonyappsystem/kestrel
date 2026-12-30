@@ -19,14 +19,14 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
-use gpui_kit::{App, Context, Entity, EventEmitter, Task};
-use kestrel_core::{
+use anvil_core::{
     AdminObjectKind, AdminObjectList, CiCdProvider, CollectionType, ColumnMeta, ConnectionProfile,
     ConnectionProvider, CoreError, CoreResult, Dialect, DocumentProvider, KeyValueProvider,
     LogStreamProvider, ObjectColumn, ObjectDetails, ObjectIndex, ObjectStorageProvider,
     QueueProvider, ResourceKind, ResourceProvider, ResourceSummary, RoutineRef, SequenceRef,
     ServiceKind, SqlAdminProvider, SqlProvider, TableRef,
 };
+use gpui_kit::{App, Context, Entity, EventEmitter, Task};
 use uuid::Uuid;
 
 use crate::runtime;
@@ -1694,7 +1694,7 @@ impl ConnectionManager {
             for kind in kinds {
                 summaries.extend(resources.list(&kind, None).await?);
             }
-            Ok::<_, kestrel_core::CoreError>(summaries)
+            Ok::<_, anvil_core::CoreError>(summaries)
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -2174,13 +2174,7 @@ pub fn resolved_primary_database(
 fn implicit_default_database(kind: ServiceKind) -> Option<&'static str> {
     match kind {
         ServiceKind::Postgres => Some("postgres"),
-        ServiceKind::Mssql => Some("master"),
-        ServiceKind::Kubernetes
-        | ServiceKind::Redis
-        | ServiceKind::RabbitMq
-        | ServiceKind::Minio
-        | ServiceKind::Jenkins
-        | ServiceKind::MongoDb => None,
+        _ => None,
     }
 }
 
@@ -2190,10 +2184,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use async_trait::async_trait;
-    use gpui_kit::AppContext as _;
-    use gpui_kit::TestAppContext;
-    use kestrel_core::{
+    use anvil_core::{
         AdminObject, AdminObjectKind, AdminObjectList, AuthMethod, CollectionIndexInfo,
         CollectionRef, CollectionType, CoreError, CoreResult, DocumentAggregateRequest,
         DocumentFindRequest, DocumentPage, DocumentProvider, Environment, InMemoryProfileStore,
@@ -2202,6 +2193,9 @@ mod tests {
         RoleInfo, RoutineRef, SecretKey, SecretStore, SequenceRef, ServiceKind, SqlAdminProvider,
         StatusLevel, TablespaceInfo, TabularResult,
     };
+    use async_trait::async_trait;
+    use gpui_kit::AppContext as _;
+    use gpui_kit::TestAppContext;
     use tokio::sync::Semaphore;
     use tokio::sync::mpsc;
 
@@ -2248,7 +2242,7 @@ mod tests {
             self.databases.lock().expect("counters lock").clone()
         }
 
-        fn record_connect(&self, profile: &kestrel_core::ConnectionProfile) {
+        fn record_connect(&self, profile: &anvil_core::ConnectionProfile) {
             self.connects.fetch_add(1, Ordering::SeqCst);
             self.databases
                 .lock()
@@ -2265,7 +2259,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl kestrel_core::ConnectionProvider for MockConnection {
+    impl anvil_core::ConnectionProvider for MockConnection {
         fn id(&self) -> uuid::Uuid {
             self.profile_id
         }
@@ -2287,13 +2281,13 @@ mod tests {
             Ok(())
         }
 
-        fn as_sql(self: Arc<Self>) -> Option<Arc<dyn kestrel_core::SqlProvider>> {
+        fn as_sql(self: Arc<Self>) -> Option<Arc<dyn anvil_core::SqlProvider>> {
             Some(self)
         }
     }
 
     #[async_trait]
-    impl kestrel_core::SqlProvider for MockConnection {
+    impl anvil_core::SqlProvider for MockConnection {
         async fn list_databases(&self) -> CoreResult<Vec<String>> {
             self.counters.list_databases.fetch_add(1, Ordering::SeqCst);
             Ok(vec!["app".to_string()])
@@ -2313,11 +2307,11 @@ mod tests {
         async fn describe_table(
             &self,
             table: &TableRef,
-        ) -> CoreResult<Vec<kestrel_core::ColumnMeta>> {
+        ) -> CoreResult<Vec<anvil_core::ColumnMeta>> {
             self.counters.describe_table.fetch_add(1, Ordering::SeqCst);
             Ok(vec![
-                kestrel_core::ColumnMeta::new("id"),
-                kestrel_core::ColumnMeta::new(format!("{}_name", table.name)),
+                anvil_core::ColumnMeta::new("id"),
+                anvil_core::ColumnMeta::new(format!("{}_name", table.name)),
             ])
         }
 
@@ -2339,9 +2333,9 @@ mod tests {
 
         async fn connect(
             &self,
-            profile: &kestrel_core::ConnectionProfile,
+            profile: &anvil_core::ConnectionProfile,
             _secrets: Arc<dyn SecretStore>,
-        ) -> CoreResult<Arc<dyn kestrel_core::ConnectionProvider>> {
+        ) -> CoreResult<Arc<dyn anvil_core::ConnectionProvider>> {
             self.counters.record_connect(profile);
             if let Some(gate) = self.gate.clone() {
                 let permit = gate
@@ -2373,9 +2367,9 @@ mod tests {
 
         async fn connect(
             &self,
-            profile: &kestrel_core::ConnectionProfile,
+            profile: &anvil_core::ConnectionProfile,
             _secrets: Arc<dyn SecretStore>,
-        ) -> CoreResult<Arc<dyn kestrel_core::ConnectionProvider>> {
+        ) -> CoreResult<Arc<dyn anvil_core::ConnectionProvider>> {
             self.counters.record_connect(profile);
             if self.attempts.fetch_add(1, Ordering::SeqCst) == 0 {
                 return Err(CoreError::Internal("connection refused".to_string()));
@@ -2413,7 +2407,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl kestrel_core::ConnectionProvider for MockDocumentConnection {
+    impl anvil_core::ConnectionProvider for MockDocumentConnection {
         fn id(&self) -> uuid::Uuid {
             self.profile_id
         }
@@ -2435,7 +2429,7 @@ mod tests {
             Ok(())
         }
 
-        fn as_sql(self: Arc<Self>) -> Option<Arc<dyn kestrel_core::SqlProvider>> {
+        fn as_sql(self: Arc<Self>) -> Option<Arc<dyn anvil_core::SqlProvider>> {
             Some(self)
         }
 
@@ -2575,7 +2569,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl kestrel_core::SqlProvider for MockDocumentConnection {
+    impl anvil_core::SqlProvider for MockDocumentConnection {
         async fn list_databases(&self) -> CoreResult<Vec<String>> {
             self.counters
                 .sql_list_databases
@@ -2596,14 +2590,14 @@ mod tests {
         async fn describe_table(
             &self,
             _table: &TableRef,
-        ) -> CoreResult<Vec<kestrel_core::ColumnMeta>> {
+        ) -> CoreResult<Vec<anvil_core::ColumnMeta>> {
             self.counters
                 .sql_describe_table
                 .fetch_add(1, Ordering::SeqCst);
             Ok(Vec::new())
         }
 
-        async fn describe_object(&self, _name: &str) -> CoreResult<kestrel_core::ObjectDetails> {
+        async fn describe_object(&self, _name: &str) -> CoreResult<anvil_core::ObjectDetails> {
             self.counters
                 .sql_describe_object
                 .fetch_add(1, Ordering::SeqCst);
@@ -2617,7 +2611,7 @@ mod tests {
             Ok(vec![RoutineRef {
                 schema: None,
                 name: "sql_routine".to_string(),
-                kind: kestrel_core::RoutineKind::Function,
+                kind: anvil_core::RoutineKind::Function,
                 arguments: None,
                 return_type: None,
             }])
@@ -2654,9 +2648,9 @@ mod tests {
 
         async fn connect(
             &self,
-            profile: &kestrel_core::ConnectionProfile,
+            profile: &anvil_core::ConnectionProfile,
             _secrets: Arc<dyn SecretStore>,
-        ) -> CoreResult<Arc<dyn kestrel_core::ConnectionProvider>> {
+        ) -> CoreResult<Arc<dyn anvil_core::ConnectionProvider>> {
             self.counters.connects.fetch_add(1, Ordering::SeqCst);
             self.counters
                 .connected_read_only
@@ -2685,13 +2679,13 @@ mod tests {
     }
 
     #[async_trait]
-    impl kestrel_core::ConnectionProvider for MockResourceConnection {
+    impl anvil_core::ConnectionProvider for MockResourceConnection {
         fn id(&self) -> uuid::Uuid {
             self.profile_id
         }
 
         fn kind(&self) -> ServiceKind {
-            ServiceKind::Kubernetes
+            ServiceKind::Postgres
         }
 
         fn read_only(&self) -> bool {
@@ -2706,17 +2700,17 @@ mod tests {
             Ok(())
         }
 
-        fn as_resources(self: Arc<Self>) -> Option<Arc<dyn kestrel_core::ResourceProvider>> {
+        fn as_resources(self: Arc<Self>) -> Option<Arc<dyn anvil_core::ResourceProvider>> {
             Some(self)
         }
 
-        fn as_logs(self: Arc<Self>) -> Option<Arc<dyn kestrel_core::LogStreamProvider>> {
+        fn as_logs(self: Arc<Self>) -> Option<Arc<dyn anvil_core::LogStreamProvider>> {
             Some(self)
         }
     }
 
     #[async_trait]
-    impl kestrel_core::ResourceProvider for MockResourceConnection {
+    impl anvil_core::ResourceProvider for MockResourceConnection {
         fn root_kinds(&self) -> &[ResourceKind] {
             &[ResourceKind::Namespace]
         }
@@ -2779,11 +2773,11 @@ mod tests {
     }
 
     #[async_trait]
-    impl kestrel_core::LogStreamProvider for MockResourceConnection {
+    impl anvil_core::LogStreamProvider for MockResourceConnection {
         async fn stream_logs(
             &self,
-            _request: kestrel_core::LogRequest,
-        ) -> CoreResult<mpsc::Receiver<CoreResult<kestrel_core::LogLine>>> {
+            _request: anvil_core::LogRequest,
+        ) -> CoreResult<mpsc::Receiver<CoreResult<anvil_core::LogLine>>> {
             Err(CoreError::Unsupported("logs are not used in this test"))
         }
     }
@@ -2796,14 +2790,14 @@ mod tests {
     #[async_trait]
     impl ProviderFactory for ResourceFactory {
         fn kind(&self) -> ServiceKind {
-            ServiceKind::Kubernetes
+            ServiceKind::Postgres
         }
 
         async fn connect(
             &self,
-            profile: &kestrel_core::ConnectionProfile,
+            profile: &anvil_core::ConnectionProfile,
             _secrets: Arc<dyn SecretStore>,
-        ) -> CoreResult<Arc<dyn kestrel_core::ConnectionProvider>> {
+        ) -> CoreResult<Arc<dyn anvil_core::ConnectionProvider>> {
             Ok(Arc::new(MockResourceConnection {
                 profile_id: profile.id,
                 counters: self.counters.clone(),
@@ -2827,35 +2821,32 @@ mod tests {
         }
     }
 
-    fn sample_profile(name: &str) -> kestrel_core::ConnectionProfile {
-        let mut profile = kestrel_core::ConnectionProfile::new(
+    fn sample_profile(name: &str) -> anvil_core::ConnectionProfile {
+        let mut profile = anvil_core::ConnectionProfile::new(
             name,
             ServiceKind::Postgres,
             Environment::Dev,
             "localhost",
             AuthMethod::Credentials {
-                username: "kestrel".to_string(),
+                username: "anvil".to_string(),
                 secret_key: SecretKey::for_profile(uuid::Uuid::nil()),
             },
         );
         profile.database = Some("app".to_string());
         profile.auth = AuthMethod::Credentials {
-            username: "kestrel".to_string(),
+            username: "anvil".to_string(),
             secret_key: SecretKey::for_profile(profile.id),
         };
         profile
     }
 
-    fn cluster_profile(name: &str) -> kestrel_core::ConnectionProfile {
-        let mut profile = kestrel_core::ConnectionProfile::new(
+    fn cluster_profile(name: &str) -> anvil_core::ConnectionProfile {
+        let mut profile = anvil_core::ConnectionProfile::new(
             name,
-            ServiceKind::Kubernetes,
-            Environment::Dev,
+            anvil_core::ServiceKind::Postgres,
+            anvil_core::Environment::Dev,
             "",
-            AuthMethod::Kubeconfig {
-                path: None,
-                context: "kind".to_string(),
-            },
+            anvil_core::AuthMethod::None,
         );
         profile.database = Some("payments".to_string());
         profile
@@ -2882,7 +2873,7 @@ mod tests {
 
     fn build(
         cx: &mut TestAppContext,
-        profiles: Vec<kestrel_core::ConnectionProfile>,
+        profiles: Vec<anvil_core::ConnectionProfile>,
         factory: Arc<dyn ProviderFactory>,
     ) -> (
         gpui_kit::Entity<ProfilesModel>,
@@ -2942,7 +2933,7 @@ mod tests {
         cx: &mut TestAppContext,
         id: uuid::Uuid,
         key: &TableKey,
-    ) -> Option<Vec<kestrel_core::ColumnMeta>> {
+    ) -> Option<Vec<anvil_core::ColumnMeta>> {
         manager.read_with(cx, |manager, _| {
             manager
                 .catalog(id)
@@ -3263,7 +3254,7 @@ mod tests {
             catalog.details.insert(
                 public_key.clone(),
                 Loadable::Loaded(
-                    Arc::new(kestrel_core::ObjectDetails {
+                    Arc::new(anvil_core::ObjectDetails {
                         schema: "public".to_string(),
                         name: "users".to_string(),
                         kind: "table".to_string(),
@@ -3610,7 +3601,7 @@ mod tests {
         assert!(is_primary_database(&profile, None, "postgres"));
 
         // A provider without a default falls back to the first listed database.
-        profile.kind = ServiceKind::Kubernetes;
+        profile.kind = ServiceKind::MongoDb;
         let catalog = Catalog {
             databases: Loadable::Loaded(
                 vec!["first".to_string(), "second".to_string()],
@@ -4098,7 +4089,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl kestrel_core::ConnectionProvider for AdminConnection {
+    impl anvil_core::ConnectionProvider for AdminConnection {
         fn id(&self) -> uuid::Uuid {
             self.profile_id
         }
@@ -4119,7 +4110,7 @@ mod tests {
             Ok(())
         }
 
-        fn as_sql(self: Arc<Self>) -> Option<Arc<dyn kestrel_core::SqlProvider>> {
+        fn as_sql(self: Arc<Self>) -> Option<Arc<dyn anvil_core::SqlProvider>> {
             Some(self)
         }
 
@@ -4129,7 +4120,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl kestrel_core::SqlProvider for AdminConnection {
+    impl anvil_core::SqlProvider for AdminConnection {
         async fn list_databases(&self) -> CoreResult<Vec<String>> {
             Ok(vec!["app".to_string(), "analytics".to_string()])
         }
@@ -4141,7 +4132,7 @@ mod tests {
         async fn describe_table(
             &self,
             _table: &TableRef,
-        ) -> CoreResult<Vec<kestrel_core::ColumnMeta>> {
+        ) -> CoreResult<Vec<anvil_core::ColumnMeta>> {
             Ok(Vec::new())
         }
 
@@ -4227,9 +4218,9 @@ mod tests {
 
         async fn connect(
             &self,
-            profile: &kestrel_core::ConnectionProfile,
+            profile: &anvil_core::ConnectionProfile,
             _secrets: Arc<dyn SecretStore>,
-        ) -> CoreResult<Arc<dyn kestrel_core::ConnectionProvider>> {
+        ) -> CoreResult<Arc<dyn anvil_core::ConnectionProvider>> {
             self.counters.connects.fetch_add(1, Ordering::SeqCst);
             Ok(Arc::new(AdminConnection {
                 profile_id: profile.id,

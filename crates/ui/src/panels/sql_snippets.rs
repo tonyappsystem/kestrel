@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use kestrel_core::{ColumnMeta, ServiceKind, TableRef};
+use anvil_core::{ColumnMeta, ServiceKind, TableRef};
 
 /// SQL dialect used when quoting identifiers and classifying completion context.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

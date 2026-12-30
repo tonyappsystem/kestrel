@@ -7,8 +7,8 @@
 
 use std::sync::Arc;
 
+use anvil_core::CellValue;
 use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Timelike};
-use kestrel_core::CellValue;
 use tiberius::numeric::Numeric;
 use tiberius::time::{
     Date as SqlDate, DateTime as SqlDateTime, DateTime2, DateTimeOffset, SmallDateTime,

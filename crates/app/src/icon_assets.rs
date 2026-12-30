@@ -8,19 +8,19 @@
 use std::borrow::Cow;
 
 /// Asset path of the 32x32 raster mark.
-pub const ICON_32_PATH: &str = "icons/kestrel-icon-32.png";
+pub const ICON_32_PATH: &str = "icons/anvil-icon-32.png";
 
 /// Asset path of the 64x64 raster mark.
-pub const ICON_64_PATH: &str = "icons/kestrel-icon-64.png";
+pub const ICON_64_PATH: &str = "icons/anvil-icon-64.png";
 
 /// Every embedded raster icon path.
 pub const PATHS: [&str; 2] = [ICON_32_PATH, ICON_64_PATH];
 
 /// 32x32 icon, installed as `ICON_SMALL` (the window caption icon).
-pub const ICON_32_PNG: &[u8] = include_bytes!("../assets/kestrel-icon-32.png");
+pub const ICON_32_PNG: &[u8] = include_bytes!("../assets/anvil-icon-32.png");
 
 /// 64x64 icon, installed as `ICON_BIG` (the taskbar and Alt-Tab icon).
-pub const ICON_64_PNG: &[u8] = include_bytes!("../assets/kestrel-icon-64.png");
+pub const ICON_64_PNG: &[u8] = include_bytes!("../assets/anvil-icon-64.png");
 
 /// Looks up an embedded raster icon by asset path.
 pub fn load(path: &str) -> Option<Cow<'static, [u8]>> {

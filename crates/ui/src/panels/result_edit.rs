@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use kestrel_core::{
+use anvil_core::{
     CellEdit, CellValue, CoreError, CoreResult, EditBatch, EditTarget, EditValue, RowEdit,
     TabularResult, build_update, validate_batch,
 };
@@ -162,7 +162,7 @@ fn edit_matches_original(value: &EditValue, original: &CellValue) -> bool {
 mod tests {
     use std::sync::Arc;
 
-    use kestrel_core::{
+    use anvil_core::{
         CellValue, ColumnMeta, Dialect, EditColumn, EditTarget, EditValue, Editability,
         TabularResult, ValueClass,
     };

@@ -17,6 +17,11 @@ pub use model::{
 
 use std::collections::{HashMap, HashSet};
 
+use anvil_core::{
+    AdminObject, AdminObjectKind, ConnectionProfile, DiagramScope, Environment, LogTarget,
+    PrincipalInfo, ResourceKind, ResourceRef, ResourceSummary, RoutineRef, ServiceKind, TableId,
+    TableRef, quote_ident,
+};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -24,11 +29,6 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{
-    AdminObject, AdminObjectKind, ConnectionProfile, DiagramScope, Environment, LogTarget,
-    PrincipalInfo, ResourceKind, ResourceRef, ResourceSummary, RoutineRef, ServiceKind, TableId,
-    TableRef, quote_ident,
-};
 use uuid::Uuid;
 
 use crate::NewQueryConsole;
@@ -120,15 +120,6 @@ pub enum ExplorerEvent {
         connection_id: Uuid,
         /// Resource to inspect.
         reference: ResourceRef,
-    },
-    /// Open an interactive Kubernetes terminal scoped to a namespace.
-    OpenTerminal {
-        /// Connection the terminal belongs to.
-        connection_id: Uuid,
-        /// Optional namespace override.
-        namespace: Option<String>,
-        /// Whether to launch the external terminal instead of the embedded tab.
-        external: bool,
     },
     /// Open the actor editor for a role, or the New Role dialog when `role` is `None`.
     OpenRole {
@@ -315,7 +306,7 @@ impl ObjectExplorer {
             .read(cx)
             .profile(connection_id)
             .map(|profile| profile.kind)?;
-        if !matches!(kind, ServiceKind::Postgres | ServiceKind::Mssql) {
+        if !matches!(kind, ServiceKind::Postgres) {
             return None;
         }
         AppServices::global(cx)
@@ -326,7 +317,7 @@ impl ObjectExplorer {
 
     /// Expands a connection and connects it, optionally revealing its first table.
     ///
-    /// `expand_default_tables` is used by `KESTREL_DEMO=1`: once the database and table lists
+    /// `expand_default_tables` is used by `ANVIL_DEMO=1`: once the database and table lists
     /// have loaded, the default database, its `public` (or first) schema and the `Tables` folder
     /// are expanded and the first table is selected.
     pub fn reveal_connection(
@@ -464,7 +455,7 @@ impl ObjectExplorer {
         };
         // Cluster providers expose namespaces instead of SQL databases; loading the database list
         // of a Kubernetes profile would only fail and leave a misleading empty folder.
-        if profile.kind == ServiceKind::Kubernetes || self.connections.read(cx).has_resources(id) {
+        if self.connections.read(cx).has_resources(id) {
             self.connections
                 .update(cx, |manager, cx| manager.load_resource_roots(id, cx));
             return;
@@ -563,7 +554,7 @@ impl ObjectExplorer {
             return;
         };
 
-        if profile.kind == ServiceKind::Kubernetes || self.connections.read(cx).has_resources(id) {
+        if self.connections.read(cx).has_resources(id) {
             self.advance_cluster_reveal(id, &profile, cx);
             self.reload_expanded_nodes(id, cx);
             return;
@@ -783,7 +774,7 @@ impl ObjectExplorer {
                     self.collapsed_envs.insert(*environment);
                 }
             }
-            NodeKind::KindGroup { .. } => {
+            NodeKind::KindGroup { .. } | NodeKind::FolderGroup { .. } => {
                 if filter_active {
                     if row.expanded {
                         self.filter_collapsed.insert(row.id.clone());
@@ -823,7 +814,7 @@ impl ObjectExplorer {
                 self.filter_collapsed.remove(&row.id);
                 self.collapsed_envs.remove(environment);
             }
-            NodeKind::KindGroup { .. } => {
+            NodeKind::KindGroup { .. } | NodeKind::FolderGroup { .. } => {
                 self.filter_collapsed.remove(&row.id);
                 self.collapsed_kind_groups.remove(&row.id);
             }
@@ -850,7 +841,7 @@ impl ObjectExplorer {
                 }
                 self.collapsed_envs.insert(*environment);
             }
-            NodeKind::KindGroup { .. } => {
+            NodeKind::KindGroup { .. } | NodeKind::FolderGroup { .. } => {
                 if filter_active && row.expanded {
                     self.filter_collapsed.insert(row.id.clone());
                 }
@@ -1070,7 +1061,7 @@ impl ObjectExplorer {
                     self.toggle_row(&row, window, cx);
                 }
             }
-            NodeKind::KindGroup { .. } => {
+            NodeKind::KindGroup { .. } | NodeKind::FolderGroup { .. } => {
                 self.select_row(&row, cx);
                 if !double_click {
                     self.toggle_row(&row, window, cx);
@@ -1782,11 +1773,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use async_trait::async_trait;
-    use gpui_kit::component::Root;
-    use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px};
-    use kestrel_core::{
+    use anvil_core::{
         AdminObject, AdminObjectKind, AdminObjectList, AuthMethod, CollectionIndexInfo,
         CollectionRef, CollectionType, ColumnMeta, ConnectionProfile, ConnectionProvider,
         CoreError, CoreResult, DocumentAggregateRequest, DocumentFindRequest, DocumentPage,
@@ -1797,6 +1784,10 @@ mod tests {
         ServiceKind, SqlAdminProvider, SqlProvider, TableId, TableRef, TablespaceInfo,
         TabularResult,
     };
+    use async_trait::async_trait;
+    use gpui_kit::component::Root;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px};
     use uuid::Uuid;
 
     use super::{ExplorerEvent, NodeId, ObjectExplorer, is_row_highlighted};
@@ -1813,7 +1804,7 @@ mod tests {
             Environment::Dev,
             "localhost",
             AuthMethod::Credentials {
-                username: "kestrel".to_string(),
+                username: "anvil".to_string(),
                 secret_key: SecretKey::for_profile(Uuid::new_v4()),
             },
         )
@@ -2299,7 +2290,7 @@ mod tests {
             Ok(Vec::new())
         }
 
-        async fn describe_object(&self, _name: &str) -> CoreResult<kestrel_core::ObjectDetails> {
+        async fn describe_object(&self, _name: &str) -> CoreResult<anvil_core::ObjectDetails> {
             self.counters
                 .sql_describe_object
                 .fetch_add(1, Ordering::SeqCst);
@@ -2659,7 +2650,7 @@ mod tests {
         }
 
         fn kind(&self) -> ServiceKind {
-            ServiceKind::Kubernetes
+            ServiceKind::Postgres
         }
 
         fn read_only(&self) -> bool {
@@ -2721,7 +2712,7 @@ mod tests {
     #[async_trait]
     impl ProviderFactory for FailingClusterFactory {
         fn kind(&self) -> ServiceKind {
-            ServiceKind::Kubernetes
+            ServiceKind::Postgres
         }
 
         async fn connect(
@@ -2739,13 +2730,10 @@ mod tests {
     fn cluster_profile(name: &str) -> ConnectionProfile {
         let mut profile = ConnectionProfile::new(
             name,
-            ServiceKind::Kubernetes,
-            Environment::Dev,
+            anvil_core::ServiceKind::Postgres,
+            anvil_core::Environment::Dev,
             "",
-            AuthMethod::Kubeconfig {
-                path: None,
-                context: "kind".to_string(),
-            },
+            anvil_core::AuthMethod::None,
         );
         profile.database = Some("default".to_string());
         profile
@@ -2857,7 +2845,7 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(
             explorer.read_with(vcx, |explorer, _| explorer.selected.clone()),
-            Some(super::NodeId::env_group(kestrel_core::Environment::Dev))
+            Some(super::NodeId::env_group(anvil_core::Environment::Dev))
         );
 
         vcx.update(|window, cx| window.press("left", cx));
@@ -3662,7 +3650,7 @@ mod tests {
         use std::sync::Arc;
         use std::time::Instant;
 
-        use kestrel_core::{ObjectDetails, TableRef};
+        use anvil_core::{ObjectDetails, TableRef};
 
         use super::{NodeKind, needs_reload};
         use crate::connections::{Catalog, ConnectionStatus, Loadable, TableKey};

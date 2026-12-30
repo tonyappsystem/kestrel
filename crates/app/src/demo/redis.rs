@@ -7,13 +7,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use async_trait::async_trait;
-use kestrel_core::{
+use anvil_core::{
     AuthMethod, CellValue, ConnectionProfile, ConnectionProvider, CoreError, CoreResult,
     Environment, KeyScanPage, KeyValueProvider, KvDatabase, KvTtl, KvValue, ProviderFactory,
     ResourceDetail, ResourceKind, ResourceProvider, ResourceRef, ResourceSummary, SecretKey,
     SecretStore, ServiceKind, StatusLevel, ensure_writable,
 };
+use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -198,7 +198,7 @@ fn seed_db0() -> BTreeMap<String, Entry> {
             "session_id": token,
             "user_id": 1_001 + index % 24,
             "ip": format!("10.24.{}.{}", index % 8, 10 + index % 200),
-            "user_agent": "Kestrel/1.0",
+            "user_agent": "Anvil/1.0",
             "mfa": index % 4 == 0,
             "issued_at": format!("2026-12-14T{:02}:{:02}:00Z", 8 + index % 4, index * 7 % 60),
         });
@@ -751,7 +751,7 @@ pub fn profile() -> ConnectionProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::{InMemorySecretStore, ProviderFactory};
+    use anvil_core::{InMemorySecretStore, ProviderFactory};
 
     async fn connect(read_only: bool) -> Arc<dyn ConnectionProvider> {
         let mut profile = profile();

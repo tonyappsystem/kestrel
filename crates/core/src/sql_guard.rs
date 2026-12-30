@@ -260,7 +260,7 @@ pub fn ensure_explainable(
 
     if first_keyword_ignoring_comments(sql).as_deref() == Some("EXPLAIN") {
         return Err(CoreError::Query(
-            "Remove the leading EXPLAIN keyword; Kestrel adds it automatically.".into(),
+            "Remove the leading EXPLAIN keyword; Anvil adds it automatically.".into(),
         ));
     }
 
@@ -286,7 +286,7 @@ pub fn ensure_explainable(
                 .any(|token| TSQL_SHOWPLAN_TOKENS.contains(&token.as_str()))
             {
                 return Err(CoreError::Query(
-                    "Remove SET SHOWPLAN_* and SET STATISTICS from the SQL; Kestrel manages \
+                    "Remove SET SHOWPLAN_* and SET STATISTICS from the SQL; Anvil manages \
                      showplan collection automatically"
                         .into(),
                 ));
@@ -1403,7 +1403,7 @@ mod tests {
         .unwrap_err();
         assert!(
             err.to_string()
-                .contains("Remove the leading EXPLAIN keyword; Kestrel adds it automatically.")
+                .contains("Remove the leading EXPLAIN keyword; Anvil adds it automatically.")
         );
         blocked_explain(
             "EXPLAIN SELECT 1",

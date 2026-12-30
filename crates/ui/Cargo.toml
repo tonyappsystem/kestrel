@@ -1,12 +1,11 @@
 [package]
-name = "kestrel-ui"
+name = "anvil-ui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-kestrel-core.workspace = true
-kestrel-terminal.workspace = true
+anvil-core.workspace = true
 gpui-kit.workspace = true
 gpui-component = { workspace = true, features = [
     "tree-sitter-sql",

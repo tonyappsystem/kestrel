@@ -1,32 +1,70 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-//! Kestrel application entry point.
+//! Anvil application entry point.
 
 use std::borrow::Cow;
 use std::sync::Arc;
 
+#[cfg(feature = "copilot")]
+use anvil_ai::OpenAiAssistant;
+use anvil_core::{
+    AiAssistant, InMemoryProfileStore, JsonProfileStore, KeyringSecretStore, ProfileService,
+    ProfileStore, ProviderRegistry, SecretStore,
+};
+use anvil_ui::icons::AnvilIcons;
+use anvil_ui::runtime::TokioRuntime;
+use anvil_ui::session::{LoadOutcome, SessionStore, SharedSessionStore, resolve_window_bounds};
+use anvil_ui::state::AppServices;
+use anvil_ui::workspace_view::WorkspaceView;
 use gpui_kit::component::TitleBar;
 use gpui_kit::{
     AppContext as _, Bounds, TaskExt as _, WindowBounds, WindowOptions, point, px, size,
 };
-use kestrel_ai::OpenAiAssistant;
-use kestrel_core::{
-    AiAssistant, InMemoryProfileStore, JsonProfileStore, KeyringSecretStore, ProfileService,
-    ProfileStore, ProviderRegistry, SecretStore,
-};
-use kestrel_terminal::{PtyBackend, SystemExternalLauncher, TerminalBackend};
-use kestrel_ui::icons::KestrelIcons;
-use kestrel_ui::panels::k8s_terminal_panel::TerminalServices;
-use kestrel_ui::runtime::TokioRuntime;
-use kestrel_ui::session::{LoadOutcome, SessionStore, SharedSessionStore, resolve_window_bounds};
-use kestrel_ui::state::AppServices;
-use kestrel_ui::workspace_view::WorkspaceView;
 use tracing_subscriber::EnvFilter;
 
 mod demo;
 mod icon_assets;
 #[cfg(windows)]
 mod win_icon;
+
+#[cfg(not(feature = "copilot"))]
+struct NoopAiAssistant;
+
+#[cfg(not(feature = "copilot"))]
+#[async_trait::async_trait]
+impl anvil_core::AiAssistant for NoopAiAssistant {
+    fn is_configured(&self) -> bool {
+        false
+    }
+    fn config(&self) -> anvil_core::AiConfig {
+        anvil_core::AiConfig::default()
+    }
+    async fn update_config(
+        &self,
+        _config: anvil_core::AiConfig,
+        _new_api_key: Option<String>,
+    ) -> anvil_core::CoreResult<()> {
+        Ok(())
+    }
+    async fn assist_sql(
+        &self,
+        _request: anvil_core::SqlAssistRequest,
+        _cancel: anvil_core::CancellationToken,
+    ) -> anvil_core::CoreResult<anvil_core::SqlAssistResponse> {
+        Err(anvil_core::CoreError::Unsupported(
+            "Copilot feature disabled",
+        ))
+    }
+    async fn analyze_logs(
+        &self,
+        _request: anvil_core::LogAnalysisRequest,
+        _cancel: anvil_core::CancellationToken,
+    ) -> anvil_core::CoreResult<anvil_core::LogAnalysisResponse> {
+        Err(anvil_core::CoreError::Unsupported(
+            "Copilot feature disabled",
+        ))
+    }
+}
 
 fn init_tracing() {
     let filter = EnvFilter::from_default_env()
@@ -43,7 +81,7 @@ fn init_tracing() {
     tracing_subscriber::fmt().with_env_filter(filter).init();
 }
 
-/// Asset source that serves Kestrel's extra icons on top of the component bundle.
+/// Asset source that serves Anvil's extra icons on top of the component bundle.
 struct CompositeAssets;
 
 impl gpui_kit::AssetSource for CompositeAssets {
@@ -51,7 +89,7 @@ impl gpui_kit::AssetSource for CompositeAssets {
         if let Some(bytes) = icon_assets::load(path) {
             return Ok(Some(bytes));
         }
-        if let Some(bytes) = KestrelIcons.load(path)? {
+        if let Some(bytes) = AnvilIcons.load(path)? {
             return Ok(Some(bytes));
         }
         gpui_kit::assets::Assets.load(path)
@@ -59,7 +97,7 @@ impl gpui_kit::AssetSource for CompositeAssets {
 
     fn list(&self, path: &str) -> gpui_kit::Result<Vec<gpui_kit::SharedString>> {
         let mut paths = gpui_kit::assets::Assets.list(path)?;
-        paths.extend(KestrelIcons.list(path)?);
+        paths.extend(AnvilIcons.list(path)?);
         paths.extend(
             icon_assets::PATHS
                 .iter()
@@ -77,13 +115,13 @@ fn main() {
     init_tracing();
 
     let demo = std::env::args().skip(1).any(|arg| arg == "--demo")
-        || std::env::var("KESTREL_DEMO").ok().as_deref() == Some("1");
+        || std::env::var("ANVIL_DEMO").ok().as_deref() == Some("1");
 
     let runtime = match TokioRuntime::new() {
         Ok(runtime) => runtime,
         Err(err) => {
             tracing::error!(error = %err, "could not start the I/O runtime");
-            eprintln!("Kestrel could not start its I/O runtime: {err}");
+            eprintln!("Anvil could not start its I/O runtime: {err}");
             return;
         }
     };
@@ -113,28 +151,61 @@ fn main() {
     let secrets: Arc<dyn SecretStore> = Arc::new(KeyringSecretStore::default());
     let profiles = Arc::new(ProfileService::new(store, secrets.clone()));
     let providers = ProviderRegistry::new();
-    providers.register(Arc::new(kestrel_provider_postgres::PostgresProviderFactory));
-    providers.register(Arc::new(kestrel_provider_mssql::MssqlProviderFactory));
-    providers.register(Arc::new(kestrel_provider_kubernetes::KubeProviderFactory));
-    providers.register(Arc::new(kestrel_provider_redis::RedisProviderFactory));
-    providers.register(Arc::new(kestrel_provider_rabbitmq::RabbitMqProviderFactory));
-    providers.register(Arc::new(kestrel_provider_minio::MinioProviderFactory));
-    providers.register(Arc::new(kestrel_provider_jenkins::JenkinsProviderFactory));
-    providers.register(Arc::new(kestrel_provider_mongodb::MongoDbFactory));
+    #[cfg(feature = "provider-postgres")]
+    providers.register(Arc::new(anvil_provider_postgres::PostgresProviderFactory));
+    #[cfg(feature = "provider-mssql")]
+    providers.register(Arc::new(anvil_provider_mssql::MssqlProviderFactory));
+    #[cfg(feature = "provider-redis")]
+    providers.register(Arc::new(anvil_provider_redis::RedisProviderFactory));
+    #[cfg(feature = "provider-rabbitmq")]
+    providers.register(Arc::new(anvil_provider_rabbitmq::RabbitMqProviderFactory));
+    #[cfg(feature = "provider-s3")]
+    providers.register(Arc::new(anvil_provider_s3::MinioProviderFactory));
+    #[cfg(feature = "provider-mongodb")]
+    providers.register(Arc::new(anvil_provider_mongodb::MongoDbFactory));
+    #[cfg(feature = "provider-sqlite")]
+    providers.register(Arc::new(anvil_provider_sqlite::SqliteProviderFactory));
+    #[cfg(feature = "provider-csv")]
+    providers.register(Arc::new(anvil_provider_csv::CsvProviderFactory));
+    #[cfg(feature = "provider-nats")]
+    providers.register(Arc::new(anvil_provider_nats::NatsProviderFactory));
+    #[cfg(feature = "provider-mqtt")]
+    providers.register(Arc::new(anvil_provider_mqtt::MqttProviderFactory));
+    #[cfg(feature = "provider-firebird")]
+    providers.register(Arc::new(anvil_provider_firebird::FirebirdProviderFactory));
+
     if demo {
         // Registered last so the in-process factories replace the real ones for the demo run.
+        #[cfg(feature = "provider-postgres")]
         providers.register(Arc::new(demo::DemoPostgresFactory::default()));
-        providers.register(Arc::new(demo::DemoKubeFactory));
+        #[cfg(feature = "provider-redis")]
         providers.register(Arc::new(demo::DemoRedisFactory));
+        #[cfg(feature = "provider-rabbitmq")]
         providers.register(Arc::new(demo::DemoRabbitMqFactory));
+        #[cfg(feature = "provider-s3")]
         providers.register(Arc::new(demo::DemoMinioFactory));
-        providers.register(Arc::new(demo::DemoJenkinsFactory));
+        #[cfg(feature = "provider-mongodb")]
         providers.register(Arc::new(demo::DemoMongoDbFactory));
+        #[cfg(feature = "provider-sqlite")]
+        providers.register(Arc::new(demo::DemoSqliteFactory));
+        #[cfg(feature = "provider-csv")]
+        providers.register(Arc::new(demo::DemoCsvFactory));
+        #[cfg(feature = "provider-nats")]
+        providers.register(Arc::new(demo::DemoNatsFactory));
+        #[cfg(feature = "provider-mqtt")]
+        providers.register(Arc::new(demo::DemoMqttFactory));
     }
     let ai: Arc<dyn AiAssistant> = if demo {
         Arc::new(demo::DemoAiAssistant::new())
     } else {
-        Arc::new(OpenAiAssistant::open_default(secrets.clone()))
+        #[cfg(feature = "copilot")]
+        {
+            Arc::new(OpenAiAssistant::open_default(secrets.clone()))
+        }
+        #[cfg(not(feature = "copilot"))]
+        {
+            Arc::new(NoopAiAssistant)
+        }
     };
     let services = AppServices {
         profiles,
@@ -148,33 +219,8 @@ fn main() {
         .with_assets(CompositeAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            let sweep_handle = runtime.handle();
             cx.set_global(runtime);
-            drop(sweep_handle.spawn_blocking(|| {
-                match kestrel_terminal::session_dir::sweep_stale_sessions() {
-                    Ok(removed) if removed > 0 => {
-                        tracing::info!(removed, "swept stale terminal session directories");
-                    }
-                    Ok(_) => {}
-                    Err(error) => {
-                        tracing::warn!(
-                            error = %error,
-                            "could not sweep stale terminal session directories"
-                        );
-                    }
-                }
-            }));
-            drop(sweep_handle);
             cx.set_global(services);
-            let terminal_backend: Arc<dyn TerminalBackend> = if demo {
-                Arc::new(demo::DemoTerminalBackend::new())
-            } else {
-                Arc::new(PtyBackend::new())
-            };
-            cx.set_global(TerminalServices {
-                backend: terminal_backend,
-                launcher: Arc::new(SystemExternalLauncher::new()),
-            });
             let min_window_size = size(px(900.), px(600.));
             let mut window_bounds = WindowBounds::Windowed(Bounds::new(
                 point(px(80.), px(80.)),
@@ -200,7 +246,7 @@ fn main() {
                 }
                 cx.set_global(SharedSessionStore(store));
             }
-            kestrel_ui::init(cx);
+            anvil_ui::init(cx);
 
             let mut options = WindowOptions {
                 window_bounds: Some(window_bounds),
@@ -208,14 +254,14 @@ fn main() {
                 ..TitleBar::window_options()
             };
             if let Some(titlebar) = options.titlebar.as_mut() {
-                titlebar.title = Some("Kestrel".into());
+                titlebar.title = Some("Anvil".into());
             }
 
             let window = cx.open_window(options, move |window, cx| {
-                window.set_window_title("Kestrel");
+                window.set_window_title("Anvil");
                 let workspace = cx.new(|cx| WorkspaceView::new(window, cx));
                 if demo {
-                    let demo_view = std::env::var("KESTREL_DEMO_VIEW")
+                    let demo_view = std::env::var("ANVIL_DEMO_VIEW")
                         .unwrap_or_default()
                         .trim()
                         .to_ascii_lowercase();
@@ -223,26 +269,35 @@ fn main() {
                         "logs" => {
                             workspace.open_demo_connection("score", demo::DEMO_QUERY, window, cx);
                             workspace.open_demo_logs_with_focus(
-                                "prod-cluster",
-                                "payments",
-                                "api-7d9f8c-x2k9p",
+                                "ci-dev",
+                                "backend/api",
+                                "pod-128".to_string(),
                                 true,
+                                window,
+                                cx,
+                            );
+                        }
+                        "sqlite" => {
+                            workspace.open_demo_connection(
+                                "sqlite-local",
+                                "SELECT * FROM customers",
+                                window,
+                                cx,
+                            );
+                        }
+                        "csv" => {
+                            workspace.open_demo_connection(
+                                "csv-reports",
+                                "SELECT * FROM orders",
                                 window,
                                 cx,
                             );
                         }
                         "redis" => workspace.open_demo_panel("cache-prod", window, cx),
                         "rabbitmq" => workspace.open_demo_panel("mq-dev", window, cx),
+                        "nats" => workspace.open_demo_panel("nats-dev", window, cx),
+                        "mqtt" => workspace.open_demo_panel("mqtt-iot", window, cx),
                         "minio" => workspace.open_demo_panel("storage-dev", window, cx),
-                        "jenkins" => workspace.open_demo_panel("ci-dev", window, cx),
-                        "terminal" => {
-                            workspace.open_demo_terminal(
-                                "prod-cluster",
-                                Some("payments"),
-                                window,
-                                cx,
-                            );
-                        }
                         "mongodb" => workspace.open_demo_mongo_collection(
                             "catalog-dev",
                             "shop",
@@ -253,9 +308,9 @@ fn main() {
                         _ => {
                             workspace.open_demo_connection("score", demo::DEMO_QUERY, window, cx);
                             workspace.open_demo_logs_with_focus(
-                                "prod-cluster",
-                                "payments",
-                                "api-7d9f8c-x2k9p",
+                                "ci-dev",
+                                "backend/api",
+                                "pod-128".to_string(),
                                 false,
                                 window,
                                 cx,
@@ -263,15 +318,6 @@ fn main() {
                         }
                     });
                 }
-                // Shut every embedded terminal session down cleanly before the I/O runtime goes.
-                let workspace_for_quit = workspace.downgrade();
-                cx.on_app_quit(move |cx| {
-                    let _ = workspace_for_quit.update(cx, |workspace, cx| {
-                        workspace.shutdown_terminals(cx);
-                    });
-                    async {}
-                })
-                .detach();
                 cx.new(|cx| gpui_kit::component::Root::new(workspace, window, cx))
             });
 

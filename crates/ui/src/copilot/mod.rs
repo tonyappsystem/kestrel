@@ -14,6 +14,13 @@ use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use anvil_core::provider::mpsc;
+use anvil_core::{
+    AgentEvent, AgentFocus, AgentLimits, AgentOutcome, AgentPolicy, AgentRequest, AgentScope,
+    AiAssistant, ApprovalDecision, ApprovalKind, ChatRole, ChatTurn, ConnectionProfile, CoreError,
+    CoreResult, Environment, Evidence, ProviderRegistry, SavedCopilotConversation,
+    SavedCopilotTurn, ScopedConnection, SecretStore,
+};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{
@@ -21,13 +28,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::provider::mpsc;
-use kestrel_core::{
-    AgentEvent, AgentFocus, AgentLimits, AgentOutcome, AgentPolicy, AgentRequest, AgentScope,
-    AiAssistant, ApprovalDecision, ApprovalKind, ChatRole, ChatTurn, ConnectionProfile, CoreError,
-    CoreResult, Environment, Evidence, ProviderRegistry, SavedCopilotConversation,
-    SavedCopilotTurn, ScopedConnection, SecretStore,
-};
 use uuid::Uuid;
 
 use crate::connections::{ConnectionEvent, ConnectionManager};
@@ -184,7 +184,7 @@ pub struct CopilotPanel {
     history_load_seq: u64,
     turns: Vec<CopilotTurn>,
     prompt: Entity<InputState>,
-    running: Option<kestrel_core::CancellationToken>,
+    running: Option<anvil_core::CancellationToken>,
     active_turn: Option<usize>,
     run_seq: u64,
     focus_handle: FocusHandle,
@@ -834,7 +834,7 @@ impl CopilotPanel {
             .update(cx, |input, cx| input.set_value("", window, cx));
 
         let (events_tx, mut events_rx) = mpsc::unbounded_channel::<AgentEvent>();
-        let cancel = kestrel_core::CancellationToken::new();
+        let cancel = anvil_core::CancellationToken::new();
         let token = cancel.clone();
         let ai = self.ai.clone();
         let run_task =
@@ -1061,11 +1061,17 @@ impl CopilotPanel {
                 ],
             ),
             Some(AgentFocus::Resource { .. }) => (
-                "Investigate Kubernetes resources",
+                "Investigate resources",
                 vec![
-                    ("copilot-starter-k8s-unhealthy", "Find unhealthy pods"),
-                    ("copilot-starter-k8s-crashloop", "Diagnose CrashLoopBackOff"),
-                    ("copilot-starter-k8s-logs", "Check recent pod logs"),
+                    (
+                        "copilot-starter-resource-inspect",
+                        "Inspect resource details",
+                    ),
+                    (
+                        "copilot-starter-resource-health",
+                        "Diagnose resource health",
+                    ),
+                    ("copilot-starter-resource-logs", "Review recent logs"),
                 ],
             ),
             Some(AgentFocus::Key { .. }) => (
@@ -1085,7 +1091,7 @@ impl CopilotPanel {
                 ],
             ),
             Some(AgentFocus::Build { .. }) => (
-                "Investigate Jenkins builds",
+                "Investigate builds",
                 vec![
                     ("copilot-starter-ci-jobs", "Inspect recent CI job statuses"),
                     ("copilot-starter-ci-log", "Read a failed build log"),
@@ -1529,12 +1535,8 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use async_trait::async_trait;
-    use gpui_kit::component::Root;
-    use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
-    use kestrel_core::provider::mpsc;
-    use kestrel_core::{
+    use anvil_core::provider::mpsc;
+    use anvil_core::{
         AgentEvent, AgentFocus, AgentOutcome, AgentPolicy, AgentRequest, AgentScope, AiAssistant,
         AiConfig, ApprovalDecision, ApprovalKind, ApprovalPreview, AuthMethod, CancellationToken,
         ChatRole, ChatTurn, ConnectionProfile, CoreError, CoreResult, Dialect, Environment,
@@ -1543,6 +1545,10 @@ mod tests {
         SavedCopilotTurn, SecretKey, SecretStore, SqlAssistRequest, SqlAssistResponse, SqlProposal,
         SqlVerification, ToolCallingSupport,
     };
+    use async_trait::async_trait;
+    use gpui_kit::component::Root;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
     use tokio::sync::Semaphore;
     use uuid::Uuid;
 
@@ -1816,16 +1822,16 @@ mod tests {
     fn profile(name: &str, environment: Environment, read_only: bool) -> ConnectionProfile {
         let mut profile = ConnectionProfile::new(
             name,
-            kestrel_core::ServiceKind::Postgres,
+            anvil_core::ServiceKind::Postgres,
             environment,
             "127.0.0.1",
             AuthMethod::Credentials {
-                username: "kestrel".to_string(),
+                username: "anvil".to_string(),
                 secret_key: SecretKey::for_profile(Uuid::new_v4()),
             },
         );
         profile.auth = AuthMethod::Credentials {
-            username: "kestrel".to_string(),
+            username: "anvil".to_string(),
             secret_key: SecretKey::for_profile(profile.id),
         };
         profile.read_only = read_only;
@@ -2649,11 +2655,11 @@ mod tests {
             (
                 AgentFocus::Resource {
                     connection: dev.id,
-                    kind: Some("Pod".to_string()),
+                    kind: Some("Database".to_string()),
                     namespace: None,
                     name: None,
                 },
-                "copilot-starter-k8s-unhealthy",
+                "copilot-starter-resource-inspect",
             ),
             (
                 AgentFocus::Key {

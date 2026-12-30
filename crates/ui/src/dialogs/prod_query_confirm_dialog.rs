@@ -6,6 +6,7 @@
 
 use std::rc::Rc;
 
+use anvil_core::{Dialect, Environment};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::{DialogFooter, DialogId};
@@ -15,7 +16,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{Dialect, Environment};
 
 use crate::env_style;
 use crate::icons::Lucide;
@@ -597,7 +597,7 @@ pub fn open_prod_query_confirm_dialog(
 
 #[cfg(test)]
 mod tests {
-    use kestrel_core::Dialect;
+    use anvil_core::Dialect;
 
     use super::{
         DESTRUCTIVE_SQL_WARNING, MISSING_WHERE_WARNING, PREVIEW_LIMIT_BYTES,

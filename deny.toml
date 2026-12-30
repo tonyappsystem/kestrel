@@ -1,6 +1,6 @@
-# cargo-deny configuration for Kestrel.
+# cargo-deny configuration for Anvil.
 #
-# TLS policy: Kestrel uses rustls with the ring backend for every provider. Linking OpenSSL,
+# TLS policy: Anvil uses rustls with the ring backend for every provider. Linking OpenSSL,
 # native-tls or AWS-LC would add a second TLS stack (and a system dependency) to the binary, so the
 # banned crates below must never enter the dependency graph. `scripts/check-tls-deps.sh` enforces
 # the same list without requiring cargo-deny to be installed.

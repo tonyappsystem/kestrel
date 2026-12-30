@@ -5,7 +5,6 @@ pub mod cicd_panel;
 pub mod connection_panel;
 pub mod diagram_panel;
 pub mod format_util;
-pub mod k8s_terminal_panel;
 pub mod kv_panel;
 pub mod log_panel;
 pub mod mongo_panel;
@@ -31,11 +30,8 @@ pub use bucket_panel::{BucketPanel, BucketPanelEvent};
 pub use cicd_panel::{CiCdPanel, CiCdPanelEvent};
 pub use connection_panel::{ConnectionPanel, ConnectionPanelEvent};
 pub use diagram_panel::{DiagramLoadState, DiagramPanel, DiagramPanelEvent};
-pub use k8s_terminal_panel::{
-    K8sTerminalEvent, K8sTerminalPanel, K8sTerminalState, TerminalServices,
-};
 pub use kv_panel::{KvPanel, KvPanelEvent};
-pub use log_panel::{LogPanel, LogPanelEvent, LogSource};
+pub use log_panel::{LogPanel, LogSource};
 pub use mongo_panel::{MongoPanel, MongoPanelEvent};
 pub use object_info_view::{ObjectInfoEvent, ObjectInfoState, ObjectInfoView};
 pub use plan_view::PlanView;
@@ -53,3 +49,9 @@ pub use sql_panel::{
     SqlPanelEvent,
 };
 pub use welcome_panel::WelcomePanel;
+
+/// Stub log panel event.
+#[derive(Clone, Debug)]
+pub enum LogPanelEvent {
+    Closed,
+}

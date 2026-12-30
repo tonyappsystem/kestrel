@@ -1,7 +1,7 @@
 //! PostgreSQL administration row mapping and transaction verification helpers.
 
-use kestrel_core::role_ddl::normalize_valid_until;
-use kestrel_core::{
+use anvil_core::role_ddl::normalize_valid_until;
+use anvil_core::{
     CoreError, CoreResult, ExistingPrivilege, GrantTarget, Privilege, RoleAttributes, RoleChange,
     RoleGrants, RoleInfo, TablespaceInfo,
 };
@@ -53,7 +53,7 @@ pub(crate) fn map_membership_row(row: &Row) -> CoreResult<String> {
     row.try_get("role_name").map_err(map_pg_error)
 }
 
-/// Maps a `ROLE_GRANTS` row, skipping privilege names Kestrel does not manage.
+/// Maps a `ROLE_GRANTS` row, skipping privilege names Anvil does not manage.
 pub(crate) fn map_grant_row(
     row: &Row,
 ) -> CoreResult<Option<(GrantTarget, Privilege, ExistingPrivilege)>> {
@@ -279,7 +279,7 @@ pub(crate) fn redact_error(error: CoreError, secret: Option<&str>) -> CoreError 
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use kestrel_core::{RoleDetails, RoleSpec};
+    use anvil_core::{RoleDetails, RoleSpec};
 
     use super::*;
 

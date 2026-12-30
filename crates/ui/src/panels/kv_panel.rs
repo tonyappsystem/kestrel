@@ -11,6 +11,9 @@
 
 use std::rc::Rc;
 
+use anvil_core::{
+    AgentFocus, CellValue, ConnectionProfile, KvDatabase, KvTtl, KvValue, ServiceKind,
+};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel as DockPanel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -24,9 +27,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{
-    AgentFocus, CellValue, ConnectionProfile, KvDatabase, KvTtl, KvValue, ServiceKind,
-};
 use uuid::Uuid;
 
 use crate::connection_color;
@@ -1381,7 +1381,7 @@ pub fn is_kv_kind(kind: ServiceKind) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{is_kv_kind, is_string_value, parse_ttl, value_text};
-    use kestrel_core::{CellValue, KvTtl, KvValue, ServiceKind};
+    use anvil_core::{CellValue, KvTtl, KvValue, ServiceKind};
 
     #[test]
     fn only_redis_uses_the_kv_panel() {
@@ -1430,16 +1430,16 @@ mod panel_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
+    use anvil_core::{
+        AuthMethod, CellValue, ConnectionProfile, ConnectionProvider, CoreResult, Environment,
+        KeyScanPage, KeyValueProvider, KvDatabase, KvTtl, KvValue, ProviderFactory, SecretKey,
+        SecretStore, ServiceKind,
+    };
     use async_trait::async_trait;
     use gpui_kit::component::Root;
     use gpui_kit::component::dock::BasePanel as _;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext, px};
-    use kestrel_core::{
-        AuthMethod, CellValue, ConnectionProfile, ConnectionProvider, CoreResult, Environment,
-        KeyScanPage, KeyValueProvider, KvDatabase, KvTtl, KvValue, ProviderFactory, SecretKey,
-        SecretStore, ServiceKind,
-    };
     use uuid::Uuid;
 
     use super::KvPanel;
@@ -1522,7 +1522,7 @@ mod panel_tests {
 
         async fn get(&self, _key: &str, _max_bytes: Option<usize>) -> CoreResult<Option<KvValue>> {
             Ok(Some(KvValue {
-                value: CellValue::text(r#"{"name":"kestrel","roles":["admin"]}"#),
+                value: CellValue::text(r#"{"name":"anvil","roles":["admin"]}"#),
                 ttl_secs: Some(60),
                 type_name: "string".to_string(),
                 truncated: false,
@@ -1660,7 +1660,7 @@ mod panel_tests {
             panel.value_editor.read(cx).value().to_string()
         });
         assert!(
-            text.contains("\n  \"name\": \"kestrel\""),
+            text.contains("\n  \"name\": \"anvil\""),
             "valid JSON is pretty printed, got {text:?}"
         );
         assert_eq!(

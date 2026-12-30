@@ -1,15 +1,15 @@
-//! Demo MinIO object storage with nested prefixes, previewable objects and uploads.
+//! Demo S3 object storage with nested prefixes, previewable objects and uploads.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use async_trait::async_trait;
-use kestrel_core::{
+use anvil_core::{
     AuthMethod, ConnectionProfile, ConnectionProvider, CoreError, CoreResult, Environment,
     ObjectData, ObjectEntry, ObjectStorageProvider, ProviderFactory, ResourceDetail, ResourceKind,
     ResourceProvider, ResourceRef, ResourceSummary, SecretKey, SecretStore, ServiceKind,
     StatusLevel, ensure_writable,
 };
+use async_trait::async_trait;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -68,7 +68,7 @@ impl DemoMinioState {
             .insert(
                 "README.md",
                 "text/plain",
-                b"# Kestrel build artifacts\n\nImages, manifests and checksums produced by CI.\n",
+                b"# Anvil build artifacts\n\nImages, manifests and checksums produced by CI.\n",
             )
             .insert(
                 "2026/11/release-notes.txt",
@@ -192,11 +192,11 @@ fn parse_cursor(cursor: Option<&str>) -> CoreResult<usize> {
     };
     cursor
         .parse::<usize>()
-        .map_err(|_| CoreError::Provider(format!("invalid MinIO listing cursor `{cursor}`")))
+        .map_err(|_| CoreError::Provider(format!("invalid S3 listing cursor `{cursor}`")))
 }
 
 fn unknown_bucket(bucket: &str) -> CoreError {
-    CoreError::Provider(format!("MinIO bucket `{bucket}` was not found"))
+    CoreError::Provider(format!("S3 bucket `{bucket}` was not found"))
 }
 
 /// Lists one delimiter-separated page of a bucket.
@@ -249,7 +249,7 @@ fn list_bucket(
     Ok((page, next))
 }
 
-/// Demo MinIO connection.
+/// Demo S3 connection.
 struct DemoMinioConnection {
     id: Uuid,
     read_only: bool,
@@ -269,7 +269,7 @@ impl ConnectionProvider for DemoMinioConnection {
     }
 
     fn kind(&self) -> ServiceKind {
-        ServiceKind::Minio
+        ServiceKind::S3
     }
 
     fn read_only(&self) -> bool {
@@ -327,7 +327,7 @@ impl ObjectStorageProvider for DemoMinioConnection {
             .ok_or_else(|| Self::unknown_bucket(bucket))?;
         let object = stored_bucket.objects.get(key).ok_or_else(|| {
             CoreError::Provider(format!(
-                "MinIO object `{key}` was not found in bucket `{bucket}`"
+                "S3 object `{key}` was not found in bucket `{bucket}`"
             ))
         })?;
 
@@ -434,7 +434,7 @@ impl ResourceProvider for DemoMinioConnection {
     async fn inspect(&self, reference: &ResourceRef) -> CoreResult<ResourceDetail> {
         if reference.kind != ResourceKind::Other(BUCKET_LABEL.to_string()) {
             return Err(CoreError::Unsupported(
-                "MinIO only exposes bucket resources for inspection",
+                "S3 only exposes bucket resources for inspection",
             ));
         }
         let state = lock_state(&self.state);
@@ -464,7 +464,7 @@ pub struct DemoMinioFactory;
 #[async_trait]
 impl ProviderFactory for DemoMinioFactory {
     fn kind(&self) -> ServiceKind {
-        ServiceKind::Minio
+        ServiceKind::S3
     }
 
     async fn connect(
@@ -484,16 +484,16 @@ impl ProviderFactory for DemoMinioFactory {
 pub fn profile() -> ConnectionProfile {
     let mut profile = ConnectionProfile::new(
         "storage-dev",
-        ServiceKind::Minio,
+        ServiceKind::S3,
         Environment::Dev,
         "minio.dev.internal",
         AuthMethod::Credentials {
-            username: "kestrel".to_string(),
+            username: "anvil".to_string(),
             secret_key: SecretKey::for_profile(Uuid::nil()),
         },
     );
     profile.auth = AuthMethod::Credentials {
-        username: "kestrel".to_string(),
+        username: "anvil".to_string(),
         secret_key: SecretKey::for_profile(profile.id),
     };
     profile.database = Some("artifacts".to_string());
@@ -504,7 +504,7 @@ pub fn profile() -> ConnectionProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::{InMemorySecretStore, ProviderFactory};
+    use anvil_core::{InMemorySecretStore, ProviderFactory};
 
     async fn connect(read_only: bool) -> Arc<dyn ConnectionProvider> {
         let mut profile = profile();

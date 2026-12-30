@@ -1,10 +1,10 @@
 //! SQL Server administration reads (principals, linked servers and permissions).
 
-use async_trait::async_trait;
-use kestrel_core::{
+use anvil_core::{
     AdminObject, AdminObjectKind, AdminObjectList, CoreError, CoreResult, LinkedServerInfo,
     PrincipalDetails, PrincipalInfo, PrincipalPermission, SqlAdminProvider,
 };
+use async_trait::async_trait;
 use tiberius::{Row, ToSql};
 
 use crate::conn;

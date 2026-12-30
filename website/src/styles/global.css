@@ -2,7 +2,7 @@
 @import "tailwindcss";
 
 /* -------------------------------------------------------------------------- */
-/*  Design tokens: Kestrel Islands                                            */
+/*  Design tokens: Anvil Islands                                            */
 /* -------------------------------------------------------------------------- */
 
 @theme inline {
@@ -178,7 +178,7 @@
 
 /* Workbench desktop themes ------------------------------------------------- */
 
-.workbench[data-wb-theme="kestrel-midnight"] {
+.workbench[data-wb-theme="anvil-midnight"] {
   color-scheme: dark;
 
   --k-canvas: #09090b;
@@ -246,7 +246,7 @@
   --k-shadow-menu: 0 20px 44px -18px rgba(0, 0, 0, 0.78), 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
-.workbench[data-wb-theme="kestrel-dark"] {
+.workbench[data-wb-theme="anvil-dark"] {
   color-scheme: dark;
 
   --k-canvas: #13151b;
@@ -314,7 +314,7 @@
   --k-shadow-menu: 0 20px 44px -18px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
-.workbench[data-wb-theme="kestrel-light"] {
+.workbench[data-wb-theme="anvil-light"] {
   color-scheme: light;
 
   --k-canvas: #e9ebf0;
@@ -960,7 +960,7 @@ button {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Interactive Workbench: Kestrel Islands layout                             */
+/*  Interactive Workbench: Anvil Islands layout                             */
 /* -------------------------------------------------------------------------- */
 
 .wb-stage {
@@ -2916,7 +2916,7 @@ button.wb-tree-row:hover,
   color: var(--k-syn-type);
 }
 
-/* Legacy result header (SQL Server bonus snapshot) -------------------------- */
+/* Legacy result header ------------------------------------------------------ */
 
 .wb-result-head {
   display: flex;
@@ -2966,7 +2966,7 @@ button.wb-tree-row:hover,
   white-space: nowrap;
 }
 
-/* Kubernetes terminal ------------------------------------------------------ */
+/* Web server / ops panel --------------------------------------------------- */
 
 .wb-term {
   background: var(--k-term-bg);

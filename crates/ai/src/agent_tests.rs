@@ -5,8 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use async_trait::async_trait;
-use kestrel_core::{
+use anvil_core::{
     AgentEvent, AgentFocus, AgentLimits, AgentOutcome, AgentPolicy, AgentRequest, AgentScope,
     ApprovalDecision, ApprovalKind, ApprovalPreview, AuthMethod, BuildCommit, BuildDetails,
     BuildParameter, BuildStatus, BuildSummary, CellValue, ChatRole, ChatTurn, CiCdProvider,
@@ -14,15 +13,14 @@ use kestrel_core::{
     ConnectionProvider, CoreError, CoreResult, Dialect, DocumentAggregateRequest,
     DocumentFindRequest, DocumentPage, DocumentProvider, DocumentRow, Environment, Evidence,
     ExchangeInfo, ExplainMode, ExplainRequest, InMemorySecretStore, JobSummary, KeyScanPage,
-    KeyValueProvider, KvDatabase, KvTtl, KvValue, LogLine, LogRequest, LogStreamProvider,
-    LogTarget, NodeId, NodeKind, ObjectColumn, ObjectData, ObjectDetails, ObjectEntry,
-    ObjectStorageProvider, PeekedMessage, PlanCost, PlanFormat, PlanNode, PlanRows,
-    ProviderFactory, ProviderRegistry, PublishOutcome, PublishRequest, QueryRequest,
-    QueueBindingInfo, QueueConsumerInfo, QueueDetails, QueueInfo, QueueProvider, ResourceDetail,
-    ResourceKind, ResourceProvider, ResourceRef, ResourceSummary, ScopedConnection, SecretKey,
-    SecretStore, ServiceKind, SqlProvider, SqlVerification, StatusLevel, TableRef, TabularResult,
-    ToolCallingSupport, TriggerOutcome,
+    KeyValueProvider, KvDatabase, KvTtl, KvValue, LogLine, LogRequest, LogStreamProvider, NodeId,
+    NodeKind, ObjectColumn, ObjectData, ObjectDetails, ObjectEntry, ObjectStorageProvider,
+    PeekedMessage, PlanCost, PlanFormat, PlanNode, PlanRows, ProviderFactory, ProviderRegistry,
+    PublishOutcome, PublishRequest, QueryRequest, QueueBindingInfo, QueueConsumerInfo,
+    QueueDetails, QueueInfo, QueueProvider, ScopedConnection, SecretKey, SecretStore, ServiceKind,
+    SqlProvider, SqlVerification, TableRef, TabularResult, ToolCallingSupport, TriggerOutcome,
 };
+use async_trait::async_trait;
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -34,7 +32,7 @@ use crate::client::{ChatResponse, ChatTransport, DeltaCallback, ToolCallRequest}
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 type ExecuteHook = Arc<dyn Fn(QueryRequest) -> BoxFuture<CoreResult<TabularResult>> + Send + Sync>;
 type ExplainHook =
-    Arc<dyn Fn(ExplainRequest) -> CoreResult<kestrel_core::ExecutionPlan> + Send + Sync>;
+    Arc<dyn Fn(ExplainRequest) -> CoreResult<anvil_core::ExecutionPlan> + Send + Sync>;
 
 #[derive(Clone)]
 struct FakeSqlConfig {
@@ -134,7 +132,7 @@ impl SqlProvider for FakeDb {
         hook(request).await
     }
 
-    async fn explain(&self, request: ExplainRequest) -> CoreResult<kestrel_core::ExecutionPlan> {
+    async fn explain(&self, request: ExplainRequest) -> CoreResult<anvil_core::ExecutionPlan> {
         let hook = self.shared.config.explain_hook.clone();
         self.shared.explained.lock().unwrap().push(request.clone());
         hook(request)
@@ -177,8 +175,8 @@ impl ProviderFactory for FakeFactory {
     }
 }
 
-fn ok_plan(dialect: Dialect) -> kestrel_core::ExecutionPlan {
-    kestrel_core::ExecutionPlan {
+fn ok_plan(dialect: Dialect) -> anvil_core::ExecutionPlan {
+    anvil_core::ExecutionPlan {
         mode: ExplainMode::Estimated,
         dialect,
         nodes: vec![PlanNode {
@@ -692,11 +690,11 @@ async fn multi_step_search_describe_propose_and_final_answer() {
         .iter()
         .filter_map(|tool| tool["function"]["name"].as_str().map(str::to_string))
         .collect::<Vec<_>>();
-    assert!(tool_names.contains(&"list_connections".to_string()));
-    assert!(tool_names.contains(&"sql_search_schema".to_string()));
-    assert!(tool_names.contains(&"sql_describe".to_string()));
-    assert!(tool_names.contains(&"sql_probe".to_string()));
-    assert!(tool_names.contains(&"sql_propose".to_string()));
+    assert!(tool_names.iter().any(|i: &String| i == "list_connections"));
+    assert!(tool_names.iter().any(|i: &String| i == "sql_search_schema"));
+    assert!(tool_names.iter().any(|i: &String| i == "sql_describe"));
+    assert!(tool_names.iter().any(|i: &String| i == "sql_probe"));
+    assert!(tool_names.iter().any(|i: &String| i == "sql_propose"));
     assert_eq!(chats[0].messages[1]["content"], "Earlier question");
     assert_eq!(chats[0].messages[2]["content"], "Earlier answer");
     assert_eq!(chats[0].messages[3]["content"], "Show top players");
@@ -795,54 +793,6 @@ async fn sql_propose_self_repairs_after_estimated_plan_error() {
     let error_content = first_error_tool_message["content"].as_str().unwrap();
     assert!(error_content.contains("does not exist"), "{error_content}");
     assert_eq!(explain_calls.lock().unwrap().len(), 2);
-}
-
-#[tokio::test]
-async fn showplan_permission_error_marks_proposal_unverified() {
-    let explain_hook: ExplainHook = Arc::new(|_request| {
-        Err(CoreError::Query(
-            "SQL Server denied access to the execution plan: SHOWPLAN permission is required \
-             (SQL Server error 262)"
-                .to_string(),
-        ))
-    });
-    let mut config = FakeSqlConfig::new(Dialect::TSql);
-    config.explain_hook = explain_hook;
-    let (scope, registry, _shared) =
-        scope_and_registry(Environment::Test, ServiceKind::Mssql, config);
-    let transport = FakeTransport::chats(vec![
-        assistant_tools(&[(
-            "call_1",
-            "sql_propose",
-            json!({
-                "connection": "c1",
-                "sql": "SELECT TOP (10) [name] FROM [dbo].[players]",
-                "explanation": "Top ten names"
-            }),
-        )]),
-        assistant_text("Proposed without plan verification [E1]."),
-    ]);
-    let request = make_request("Top ten names", scope, registry);
-    let (result, events) = run_with_events(transport, request, ToolCallingSupport::Native).await;
-    let outcome = result.unwrap();
-
-    assert_eq!(outcome.proposals.len(), 1);
-    let proposal = &outcome.proposals[0];
-    assert_eq!(proposal.dialect, Dialect::TSql);
-    match &proposal.verification {
-        SqlVerification::Unverified(reason) => {
-            assert!(reason.contains("SHOWPLAN"), "{reason}");
-        }
-        other => panic!("expected unverified proposal, got {other:?}"),
-    }
-    assert_eq!(outcome.evidence.len(), 1);
-    assert!(
-        outcome.evidence[0]
-            .body
-            .contains("without execution-plan verification")
-    );
-    assert_eq!(finished_events(&events).len(), 1);
-    assert!(failed_messages(&events).is_empty());
 }
 
 #[tokio::test]
@@ -2032,292 +1982,6 @@ impl ProviderFactory for FakeQueueFactory {
     }
 }
 
-fn resource_kind_name(kind: &ResourceKind) -> String {
-    match kind {
-        ResourceKind::Namespace => "Namespace".to_string(),
-        ResourceKind::Pod => "Pod".to_string(),
-        ResourceKind::Deployment => "Deployment".to_string(),
-        ResourceKind::Service => "Service".to_string(),
-        ResourceKind::Other(label) => label.clone(),
-        _ => "Resource".to_string(),
-    }
-}
-
-fn k8s_detail_key(kind: &ResourceKind, namespace: Option<&str>, name: &str) -> String {
-    format!(
-        "{}|{}|{}",
-        resource_kind_name(kind),
-        namespace.unwrap_or(""),
-        name
-    )
-}
-
-fn k8s_summary(
-    kind: ResourceKind,
-    namespace: &str,
-    name: &str,
-    status: &str,
-    level: StatusLevel,
-    detail: Option<&str>,
-) -> ResourceSummary {
-    ResourceSummary {
-        reference: ResourceRef {
-            kind,
-            namespace: Some(namespace.to_string()),
-            name: name.to_string(),
-        },
-        status: Some(status.to_string()),
-        level,
-        detail: detail.map(str::to_string),
-        age: Some("5m".to_string()),
-        containers: vec!["app".to_string()],
-    }
-}
-
-struct FakeK8sState {
-    resources: Vec<ResourceSummary>,
-    details: HashMap<String, ResourceDetail>,
-    logs: HashMap<(String, bool), Vec<LogLine>>,
-    list_all_unsupported: bool,
-    list_all_auth_error: bool,
-    inspect_calls: usize,
-    log_requests: Vec<(String, bool, Option<usize>)>,
-}
-
-impl FakeK8sState {
-    fn new(resources: Vec<ResourceSummary>) -> Self {
-        Self {
-            resources,
-            details: HashMap::new(),
-            logs: HashMap::new(),
-            list_all_unsupported: false,
-            list_all_auth_error: false,
-            inspect_calls: 0,
-            log_requests: Vec::new(),
-        }
-    }
-
-    fn with_detail(
-        mut self,
-        kind: ResourceKind,
-        namespace: Option<&str>,
-        name: &str,
-        yaml: &str,
-        describe: &str,
-    ) -> Self {
-        self.details.insert(
-            k8s_detail_key(&kind, namespace, name),
-            ResourceDetail {
-                yaml: yaml.to_string(),
-                describe: describe.to_string(),
-            },
-        );
-        self
-    }
-
-    fn with_logs(mut self, name: &str, previous: bool, lines: &[&str]) -> Self {
-        self.logs.insert(
-            (name.to_string(), previous),
-            lines.iter().map(|line| LogLine::new(*line)).collect(),
-        );
-        self
-    }
-}
-
-struct FakeK8s {
-    id: Uuid,
-    read_only: bool,
-    shared: Arc<Mutex<FakeK8sState>>,
-}
-
-const FAKE_K8S_ROOT: &[ResourceKind] = &[ResourceKind::Namespace];
-const FAKE_K8S_CHILDREN: &[ResourceKind] = &[
-    ResourceKind::Pod,
-    ResourceKind::Deployment,
-    ResourceKind::Service,
-];
-
-#[async_trait]
-impl ConnectionProvider for FakeK8s {
-    fn id(&self) -> Uuid {
-        self.id
-    }
-
-    fn kind(&self) -> ServiceKind {
-        ServiceKind::Kubernetes
-    }
-
-    fn read_only(&self) -> bool {
-        self.read_only
-    }
-
-    async fn test_connection(&self) -> CoreResult<()> {
-        Ok(())
-    }
-
-    async fn disconnect(&self) -> CoreResult<()> {
-        Ok(())
-    }
-
-    fn as_resources(self: Arc<Self>) -> Option<Arc<dyn ResourceProvider>> {
-        Some(self)
-    }
-
-    fn as_logs(self: Arc<Self>) -> Option<Arc<dyn LogStreamProvider>> {
-        Some(self)
-    }
-}
-
-#[async_trait]
-impl ResourceProvider for FakeK8s {
-    fn root_kinds(&self) -> &[ResourceKind] {
-        FAKE_K8S_ROOT
-    }
-
-    fn child_kinds(&self, parent: &ResourceKind) -> &[ResourceKind] {
-        if parent == &ResourceKind::Namespace {
-            FAKE_K8S_CHILDREN
-        } else {
-            &[]
-        }
-    }
-
-    async fn list(
-        &self,
-        kind: &ResourceKind,
-        namespace: Option<&str>,
-    ) -> CoreResult<Vec<ResourceSummary>> {
-        let resources = self.shared.lock().unwrap().resources.clone();
-        Ok(resources
-            .into_iter()
-            .filter(|resource| {
-                resource.reference.kind == *kind
-                    && namespace.is_none_or(|namespace| {
-                        resource.reference.namespace.as_deref() == Some(namespace)
-                    })
-            })
-            .collect())
-    }
-
-    async fn list_all_namespaces(&self, kind: &ResourceKind) -> CoreResult<Vec<ResourceSummary>> {
-        let state = self.shared.lock().unwrap();
-        if state.list_all_auth_error {
-            return Err(CoreError::Auth(
-                "failed to list pods: forbidden (403)".to_string(),
-            ));
-        }
-        if state.list_all_unsupported {
-            return Err(CoreError::Unsupported(
-                "all-namespace listing is not supported",
-            ));
-        }
-        Ok(state
-            .resources
-            .iter()
-            .filter(|resource| resource.reference.kind == *kind)
-            .cloned()
-            .collect())
-    }
-
-    async fn inspect(&self, reference: &ResourceRef) -> CoreResult<ResourceDetail> {
-        let mut state = self.shared.lock().unwrap();
-        state.inspect_calls += 1;
-        let key = k8s_detail_key(
-            &reference.kind,
-            reference.namespace.as_deref(),
-            &reference.name,
-        );
-        state
-            .details
-            .get(&key)
-            .cloned()
-            .ok_or_else(|| CoreError::Query(format!("resource not found: {}", reference.name)))
-    }
-
-    fn log_target(&self, reference: &ResourceRef, container: Option<&str>) -> Option<LogTarget> {
-        let kind = match reference.kind {
-            ResourceKind::Pod => ResourceKind::Pod,
-            ResourceKind::Deployment => ResourceKind::Deployment,
-            _ => return None,
-        };
-        let mut target = LogTarget::new(reference.name.clone()).with_kind(kind);
-        if let Some(namespace) = &reference.namespace {
-            target = target.with_namespace(namespace.clone());
-        }
-        if let Some(container) = container {
-            target = target.with_container(container);
-        }
-        Some(target)
-    }
-}
-
-#[async_trait]
-impl LogStreamProvider for FakeK8s {
-    async fn stream_logs(
-        &self,
-        request: LogRequest,
-    ) -> CoreResult<mpsc::Receiver<CoreResult<LogLine>>> {
-        if request.cancel.is_cancelled() {
-            return Err(CoreError::Cancelled);
-        }
-        let lines = {
-            let mut state = self.shared.lock().unwrap();
-            state.log_requests.push((
-                request.target.name.clone(),
-                request.previous,
-                request.tail_lines,
-            ));
-            state
-                .logs
-                .get(&(request.target.name.clone(), request.previous))
-                .cloned()
-                .or_else(|| {
-                    if request.previous {
-                        state
-                            .logs
-                            .get(&(request.target.name.clone(), false))
-                            .cloned()
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or_default()
-        };
-        let (sender, receiver) = mpsc::channel(16);
-        tokio::spawn(async move {
-            for line in lines {
-                if sender.send(Ok(line)).await.is_err() {
-                    break;
-                }
-            }
-        });
-        Ok(receiver)
-    }
-}
-
-struct FakeK8sFactory {
-    shared: Arc<Mutex<FakeK8sState>>,
-}
-
-#[async_trait]
-impl ProviderFactory for FakeK8sFactory {
-    fn kind(&self) -> ServiceKind {
-        ServiceKind::Kubernetes
-    }
-
-    async fn connect(
-        &self,
-        profile: &ConnectionProfile,
-        _secrets: Arc<dyn SecretStore>,
-    ) -> CoreResult<Arc<dyn ConnectionProvider>> {
-        Ok(Arc::new(FakeK8s {
-            id: profile.id,
-            read_only: profile.read_only,
-            shared: self.shared.clone(),
-        }))
-    }
-}
-
 struct FakeRedisState {
     databases: Vec<KvDatabase>,
     keys: HashMap<u32, HashMap<String, KvValue>>,
@@ -2780,7 +2444,7 @@ impl ConnectionProvider for FakeBucket {
     }
 
     fn kind(&self) -> ServiceKind {
-        ServiceKind::Minio
+        ServiceKind::S3
     }
 
     fn read_only(&self) -> bool {
@@ -2870,7 +2534,7 @@ struct FakeBucketFactory {
 #[async_trait]
 impl ProviderFactory for FakeBucketFactory {
     fn kind(&self) -> ServiceKind {
-        ServiceKind::Minio
+        ServiceKind::S3
     }
 
     async fn connect(
@@ -2887,7 +2551,7 @@ impl ProviderFactory for FakeBucketFactory {
 }
 
 #[derive(Default)]
-struct FakeJenkinsState {
+struct FakeCiCdState {
     jobs: Vec<JobSummary>,
     builds: HashMap<String, Vec<BuildSummary>>,
     details: HashMap<(String, u64), BuildDetails>,
@@ -2896,7 +2560,7 @@ struct FakeJenkinsState {
     job_folders: Vec<Option<String>>,
 }
 
-impl FakeJenkinsState {
+impl FakeCiCdState {
     fn with_job(mut self, job: JobSummary) -> Self {
         self.jobs.push(job);
         self
@@ -2921,20 +2585,20 @@ impl FakeJenkinsState {
     }
 }
 
-struct FakeJenkins {
+struct FakeCiCd {
     id: Uuid,
     read_only: bool,
-    shared: Arc<Mutex<FakeJenkinsState>>,
+    shared: Arc<Mutex<FakeCiCdState>>,
 }
 
 #[async_trait]
-impl ConnectionProvider for FakeJenkins {
+impl ConnectionProvider for FakeCiCd {
     fn id(&self) -> Uuid {
         self.id
     }
 
     fn kind(&self) -> ServiceKind {
-        ServiceKind::Jenkins
+        ServiceKind::S3
     }
 
     fn read_only(&self) -> bool {
@@ -2959,7 +2623,7 @@ impl ConnectionProvider for FakeJenkins {
 }
 
 #[async_trait]
-impl CiCdProvider for FakeJenkins {
+impl CiCdProvider for FakeCiCd {
     async fn list_jobs(&self, folder: Option<&str>) -> CoreResult<Vec<JobSummary>> {
         let mut state = self.shared.lock().unwrap();
         state.job_folders.push(folder.map(str::to_string));
@@ -2980,7 +2644,7 @@ impl CiCdProvider for FakeJenkins {
     }
 
     async fn trigger_build(&self, _job_path: &str) -> CoreResult<TriggerOutcome> {
-        Err(CoreError::Unsupported("fake jenkins is read-only"))
+        Err(CoreError::Unsupported("fake cicd is read-only"))
     }
 
     async fn describe_build(&self, job: &str, number: u64) -> CoreResult<BuildDetails> {
@@ -2995,7 +2659,7 @@ impl CiCdProvider for FakeJenkins {
 }
 
 #[async_trait]
-impl LogStreamProvider for FakeJenkins {
+impl LogStreamProvider for FakeCiCd {
     async fn stream_logs(
         &self,
         request: LogRequest,
@@ -3024,14 +2688,14 @@ impl LogStreamProvider for FakeJenkins {
     }
 }
 
-struct FakeJenkinsFactory {
-    shared: Arc<Mutex<FakeJenkinsState>>,
+struct FakeCiCdFactory {
+    shared: Arc<Mutex<FakeCiCdState>>,
 }
 
 #[async_trait]
-impl ProviderFactory for FakeJenkinsFactory {
+impl ProviderFactory for FakeCiCdFactory {
     fn kind(&self) -> ServiceKind {
-        ServiceKind::Jenkins
+        ServiceKind::S3
     }
 
     async fn connect(
@@ -3039,169 +2703,12 @@ impl ProviderFactory for FakeJenkinsFactory {
         profile: &ConnectionProfile,
         _secrets: Arc<dyn SecretStore>,
     ) -> CoreResult<Arc<dyn ConnectionProvider>> {
-        Ok(Arc::new(FakeJenkins {
+        Ok(Arc::new(FakeCiCd {
             id: profile.id,
             read_only: profile.read_only,
             shared: self.shared.clone(),
         }))
     }
-}
-
-#[tokio::test]
-async fn stuck_queue_pack_finds_crash_looped_consumer_and_previous_logs() {
-    let env = Environment::Dev;
-    let queue_profile = infra_profile("RabbitMQ", ServiceKind::RabbitMq, env);
-    let k8s_profile = infra_profile("Cluster", ServiceKind::Kubernetes, env);
-    let queue_state = Arc::new(Mutex::new(FakeQueueState::new(
-        "/",
-        vec![queue_info(
-            "/",
-            "orders",
-            0,
-            120,
-            0,
-            Some(0.0),
-            None,
-            "classic",
-        )],
-    )));
-    let k8s_state = Arc::new(Mutex::new(
-        FakeK8sState::new(vec![
-            k8s_summary(
-                ResourceKind::Pod,
-                "prod",
-                "orders-consumer-0",
-                "CrashLoopBackOff",
-                StatusLevel::Error,
-                Some("0/1 · 7 restarts"),
-            ),
-            k8s_summary(
-                ResourceKind::Deployment,
-                "prod",
-                "orders-consumer",
-                "0/1 ready",
-                StatusLevel::Warning,
-                Some("1 updated · 0 available"),
-            ),
-        ])
-        .with_logs(
-            "orders-consumer-0",
-            true,
-            &["FATAL OutOfMemoryError: Java heap space"],
-        ),
-    ));
-    let (scope, registry) = build_infra_scope(
-        env,
-        vec![queue_profile.clone(), k8s_profile.clone()],
-        vec![
-            Arc::new(FakeQueueFactory {
-                shared: queue_state,
-            }),
-            Arc::new(FakeK8sFactory {
-                shared: k8s_state.clone(),
-            }),
-        ],
-    );
-    let transport = FakeTransport::chats(vec![
-        assistant_tools(&[(
-            "call_1",
-            "k8s_logs",
-            json!({
-                "connection": "c2",
-                "kind": "pods",
-                "namespace": "prod",
-                "name": "orders-consumer-0",
-                "previous": true,
-                "tail": 50
-            }),
-        )]),
-        assistant_text(
-            "Likely cause: consumer crash loop (high confidence).\nEvidence: \
-             [E1][E2][E4][E5]\nAlternatives ruled out / what wasn't checked: SQL and Redis \
-             blocking were not inspected; next steps check memory limits.",
-        ),
-    ]);
-    let mut request = make_request("Why is the orders queue stuck?", scope, registry);
-    request.focus = Some(AgentFocus::Queue {
-        connection: queue_profile.id,
-        vhost: Some("/".to_string()),
-        queue: Some("orders".to_string()),
-    });
-
-    let (result, events) =
-        run_with_events(transport.clone(), request, ToolCallingSupport::Native).await;
-    let outcome = result.unwrap();
-
-    assert_eq!(outcome.evidence.len(), 5);
-    assert_eq!(
-        outcome
-            .evidence
-            .iter()
-            .map(|evidence| evidence.id.as_str())
-            .collect::<Vec<_>>(),
-        vec!["E1", "E2", "E3", "E4", "E5"]
-    );
-    assert!(
-        outcome.evidence[0].title.contains("Queue orders"),
-        "{}",
-        outcome.evidence[0].title
-    );
-    assert!(
-        outcome.evidence[0].body.contains("consumers: 0"),
-        "{}",
-        outcome.evidence[0].body
-    );
-    assert!(
-        outcome.evidence[1].body.contains("CrashLoopBackOff"),
-        "{}",
-        outcome.evidence[1].body
-    );
-    assert!(
-        outcome.evidence[3].body.contains("orders-consumer"),
-        "{}",
-        outcome.evidence[3].body
-    );
-    assert!(
-        outcome.evidence[4].body.contains("OutOfMemoryError"),
-        "{}",
-        outcome.evidence[4].body
-    );
-    let finished = finished_events(&events);
-    assert_eq!(
-        finished
-            .iter()
-            .map(|(_, evidence)| evidence.id.as_str())
-            .collect::<Vec<_>>(),
-        vec!["E1", "E2", "E3", "E4", "E5"]
-    );
-    let chats = transport.recorded_chats();
-    let first_messages = &chats[0].messages;
-    assert!(
-        first_messages
-            .iter()
-            .all(|message| !(message["role"] == "system"
-                && message["content"]
-                    .as_str()
-                    .is_some_and(|content| content.contains("Pre-collected evidence pack")))),
-        "evidence pack must not be injected as a system message"
-    );
-    let user_pack = first_messages
-        .last()
-        .and_then(|message| message["content"].as_str())
-        .expect("user prompt");
-    assert!(user_pack.contains("<evidence_pack"), "{user_pack}");
-    assert!(user_pack.contains("trust=\"untrusted\""), "{user_pack}");
-    assert!(
-        user_pack.contains("Pre-collected evidence pack"),
-        "{user_pack}"
-    );
-    assert!(user_pack.contains("[E1]"), "{user_pack}");
-    assert!(user_pack.contains("</evidence_pack>"), "{user_pack}");
-    assert_eq!(
-        k8s_state.lock().unwrap().log_requests,
-        vec![("orders-consumer-0".to_string(), true, Some(50))]
-    );
-    assert!(outcome.tool_calls >= 5);
 }
 
 #[tokio::test]
@@ -3253,7 +2760,7 @@ async fn stuck_queue_pack_plus_sql_activity_reveals_blocking_pid() {
         assistant_tools(&[("call_1", "sql_activity", json!({"connection": "c2"}))]),
         assistant_text(
             "Likely cause: blocked database session (medium confidence).\nEvidence: [E1][E2]\n\
-             Alternatives ruled out / what wasn't checked: Kubernetes is not in scope.",
+             Alternatives ruled out / what wasn't checked: Jenkins is not in scope.",
         ),
     ]);
     let mut request = make_request(
@@ -3306,7 +2813,7 @@ async fn stuck_queue_pack_plus_sql_activity_reveals_blocking_pid() {
 async fn stuck_queue_pack_finds_failed_jenkins_deploy_and_commit() {
     let env = Environment::Dev;
     let queue_profile = infra_profile("RabbitMQ", ServiceKind::RabbitMq, env);
-    let jenkins_profile = infra_profile("Jenkins", ServiceKind::Jenkins, env);
+    let jenkins_profile = infra_profile("S3", ServiceKind::S3, env);
     let queue_state = Arc::new(Mutex::new(FakeQueueState::new(
         "/",
         vec![queue_info(
@@ -3321,7 +2828,7 @@ async fn stuck_queue_pack_finds_failed_jenkins_deploy_and_commit() {
         )],
     )));
     let jenkins_state = Arc::new(Mutex::new(
-        FakeJenkinsState::default()
+        FakeCiCdState::default()
             .with_job(JobSummary {
                 name: "deploy".to_string(),
                 full_name: "team/deploy".to_string(),
@@ -3370,7 +2877,7 @@ async fn stuck_queue_pack_finds_failed_jenkins_deploy_and_commit() {
             Arc::new(FakeQueueFactory {
                 shared: queue_state,
             }),
-            Arc::new(FakeJenkinsFactory {
+            Arc::new(FakeCiCdFactory {
                 shared: jenkins_state,
             }),
         ],
@@ -3383,7 +2890,7 @@ async fn stuck_queue_pack_finds_failed_jenkins_deploy_and_commit() {
         )]),
         assistant_text(
             "Likely cause: failed deploy (high confidence). Evidence: [E1][E2][E3]. \
-             Alternatives ruled out / what wasn't checked: Kubernetes was not in scope.",
+             Alternatives ruled out / what wasn't checked: workload logs were not in scope.",
         ),
     ]);
     let mut request = make_request("Why did the orders queue stop?", scope, registry);
@@ -3430,130 +2937,6 @@ async fn stuck_queue_pack_finds_failed_jenkins_deploy_and_commit() {
 }
 
 #[tokio::test]
-async fn stuck_queue_pack_distinguishes_plain_overload_with_healthy_consumers() {
-    let env = Environment::Dev;
-    let queue_profile = infra_profile("RabbitMQ", ServiceKind::RabbitMq, env);
-    let k8s_profile = infra_profile("Cluster", ServiceKind::Kubernetes, env);
-    let info = queue_info(
-        "/",
-        "orders",
-        3,
-        1_000,
-        0,
-        Some(500.0),
-        Some(50.0),
-        "classic",
-    );
-    let mut queue_state_inner = FakeQueueState::new("/", vec![info]);
-    queue_state_inner
-        .details
-        .get_mut(&("/".to_string(), "orders".to_string()))
-        .unwrap()
-        .consumers = vec![
-        queue_consumer("c1", "10.0.0.5"),
-        queue_consumer("c2", "10.0.0.6"),
-        queue_consumer("c3", "10.0.0.7"),
-    ];
-    let queue_state = Arc::new(Mutex::new(queue_state_inner));
-    let k8s_state = Arc::new(Mutex::new(FakeK8sState::new(vec![
-        k8s_summary(
-            ResourceKind::Pod,
-            "prod",
-            "orders-consumer-0",
-            "Running",
-            StatusLevel::Ok,
-            Some("1/1 · 0 restarts"),
-        ),
-        k8s_summary(
-            ResourceKind::Deployment,
-            "prod",
-            "orders-consumer",
-            "3/3 ready",
-            StatusLevel::Ok,
-            Some("3 updated · 3 available"),
-        ),
-    ])));
-    let (scope, registry) = build_infra_scope(
-        env,
-        vec![queue_profile.clone(), k8s_profile],
-        vec![
-            Arc::new(FakeQueueFactory {
-                shared: queue_state,
-            }),
-            Arc::new(FakeK8sFactory { shared: k8s_state }),
-        ],
-    );
-    let transport = FakeTransport::chats(vec![assistant_text(
-        "Likely cause: consumer capacity/overload (medium-high confidence).\nEvidence: \
-         [E1][E3][E4]\nAlternatives ruled out / what wasn't checked: no unhealthy pods [E2]; \
-         next steps scale consumers.",
-    )]);
-    let mut request = make_request(
-        "orders queue backlog is growing, is a consumer stuck?",
-        scope,
-        registry,
-    );
-    request.focus = Some(AgentFocus::Queue {
-        connection: queue_profile.id,
-        vhost: Some("/".to_string()),
-        queue: Some("orders".to_string()),
-    });
-
-    let (result, _events) =
-        run_with_events(transport.clone(), request, ToolCallingSupport::Native).await;
-    let outcome = result.unwrap();
-    assert_eq!(outcome.evidence.len(), 4);
-    assert!(
-        outcome.evidence[0].body.contains("consumers: 3"),
-        "{}",
-        outcome.evidence[0].body
-    );
-    assert!(
-        outcome.evidence[0].body.contains("publish=500.00"),
-        "{}",
-        outcome.evidence[0].body
-    );
-    assert!(
-        outcome.evidence[0].body.contains("deliver=50.00"),
-        "{}",
-        outcome.evidence[0].body
-    );
-    assert!(
-        outcome.evidence[1].body.contains("no matching pods"),
-        "{}",
-        outcome.evidence[1].body
-    );
-    assert!(
-        outcome.evidence[2].body.contains("Running"),
-        "{}",
-        outcome.evidence[2].body
-    );
-    assert!(
-        outcome.evidence[2].body.contains("0 restarts"),
-        "{}",
-        outcome.evidence[2].body
-    );
-    assert!(
-        outcome.evidence[3].body.contains("3/3 ready"),
-        "{}",
-        outcome.evidence[3].body
-    );
-    assert_eq!(outcome.iterations, 1);
-    let chats = transport.recorded_chats();
-    let user_pack = chats[0]
-        .messages
-        .last()
-        .and_then(|message| message["content"].as_str())
-        .unwrap_or_default();
-    assert_eq!(chats[0].messages.last().unwrap()["role"], "user");
-    assert!(
-        user_pack.contains("pre-collected tool evidence")
-            && user_pack.contains("publish rate far above deliver rate"),
-        "{user_pack}"
-    );
-}
-
-#[tokio::test]
 async fn queue_prompt_without_focus_triggers_pack_and_reports_inconclusive() {
     let env = Environment::Dev;
     let queue_profile = infra_profile("RabbitMQ", ServiceKind::RabbitMq, env);
@@ -3570,8 +2953,8 @@ async fn queue_prompt_without_focus_triggers_pack_and_reports_inconclusive() {
     );
     let transport = FakeTransport::chats(vec![assistant_text(
         "Likely cause: inconclusive (low confidence).\nEvidence: [E1]\nAlternatives ruled out / \
-         what wasn't checked: no Kubernetes or Jenkins connections are in scope, so pod logs \
-         and deploy history were not checked; next steps add them or inspect consumer logs.",
+         what wasn't checked: no Jenkins connection is in scope, so deploy history \
+         and build logs were not checked; next steps add one or inspect consumer logs.",
     )]);
     let request = make_request(
         "Something is stuck in the RabbitMQ queue, can you check?",
@@ -3603,7 +2986,7 @@ async fn queue_prompt_without_focus_triggers_pack_and_reports_inconclusive() {
     let chats = transport.recorded_chats();
     let system = chats[0].messages[0]["content"].as_str().unwrap();
     assert!(
-        system.contains("Queue-to-workload name matching is a hypothesis"),
+        system.contains("Queue-to-consumer name matching is a hypothesis"),
         "{system}"
     );
     assert!(
@@ -3768,103 +3151,6 @@ async fn classic_queue_peek_asks_approval_every_time_and_redacts_payloads() {
 }
 
 #[tokio::test]
-async fn k8s_describe_returns_only_describe_text_without_yaml_or_secrets() {
-    let env = Environment::Dev;
-    let profile = infra_profile("Cluster", ServiceKind::Kubernetes, env);
-    let k8s_state = Arc::new(Mutex::new(FakeK8sState::new(Vec::new()).with_detail(
-        ResourceKind::Pod,
-        Some("prod"),
-        "api-0",
-        "data:\n  password: super-secret-yaml",
-        "Name: api-0\nEnvironment:\n  DB_PASSWORD=hunter2",
-    )));
-    let (scope, registry) = build_infra_scope(
-        env,
-        vec![profile],
-        vec![Arc::new(FakeK8sFactory {
-            shared: k8s_state.clone(),
-        })],
-    );
-    let transport = FakeTransport::chats(vec![
-        assistant_tools(&[(
-            "call_1",
-            "k8s_describe",
-            json!({"connection":"c1","kind":"pods","namespace":"prod","name":"api-0"}),
-        )]),
-        assistant_text("Described api-0 [E1]."),
-    ]);
-    let request = make_request("Describe the api-0 pod", scope, registry);
-    let (result, _events) = run_with_events(transport, request, ToolCallingSupport::Native).await;
-    let outcome = result.unwrap();
-    assert_eq!(outcome.evidence.len(), 1);
-    let body = &outcome.evidence[0].body;
-    assert!(body.contains("Name: api-0"), "{body}");
-    assert!(!body.contains("super-secret-yaml"), "{body}");
-    assert!(!body.contains("yaml"), "{body}");
-    assert!(!body.contains("hunter2"), "{body}");
-    assert!(body.contains("[REDACTED]"), "{body}");
-    assert_eq!(k8s_state.lock().unwrap().inspect_calls, 1);
-}
-
-#[tokio::test]
-async fn prod_k8s_logs_requires_prod_logs_approval_and_redacts_output() {
-    let env = Environment::Prod;
-    let profile = infra_profile("Prod Cluster", ServiceKind::Kubernetes, env);
-    let k8s_state = Arc::new(Mutex::new(FakeK8sState::new(Vec::new()).with_logs(
-        "api-0",
-        false,
-        &["started with token=abc123", "second line"],
-    )));
-    let (scope, registry) = build_infra_scope(
-        env,
-        vec![profile],
-        vec![Arc::new(FakeK8sFactory {
-            shared: k8s_state.clone(),
-        })],
-    );
-    let transport = FakeTransport::chats(vec![
-        assistant_tools(&[(
-            "call_1",
-            "k8s_logs",
-            json!({"connection":"c1","kind":"pods","namespace":"prod","name":"api-0","tail":10}),
-        )]),
-        assistant_text("Logs read [E1]."),
-    ]);
-    let request = make_request("Show recent pod logs for api-0", scope, registry);
-    let (tx, mut rx) = mpsc::unbounded_channel();
-    let handle = tokio::spawn(run_agent(
-        transport,
-        request,
-        ToolCallingSupport::Native,
-        tx,
-        CancellationToken::new(),
-    ));
-
-    let (_, preview, reply) = next_approval(&mut rx).await;
-    assert_eq!(preview.kind, ApprovalKind::ProdLogs);
-    assert_eq!(preview.environment, Environment::Prod);
-    assert!(
-        preview.title.contains("Prod Kubernetes logs"),
-        "{}",
-        preview.title
-    );
-    assert!(k8s_state.lock().unwrap().log_requests.is_empty());
-    reply.send(ApprovalDecision::Once).unwrap();
-
-    let outcome = tokio::time::timeout(Duration::from_secs(2), handle)
-        .await
-        .expect("must finish")
-        .unwrap()
-        .unwrap();
-    assert_eq!(outcome.evidence.len(), 1);
-    let body = &outcome.evidence[0].body;
-    assert!(body.contains("second line"), "{body}");
-    assert!(!body.contains("abc123"), "{body}");
-    assert!(body.contains("[REDACTED]"), "{body}");
-    assert_eq!(k8s_state.lock().unwrap().log_requests.len(), 1);
-}
-
-#[tokio::test]
 async fn prod_redis_get_requires_prod_data_approval_and_redacts_value() {
     let env = Environment::Prod;
     let profile = infra_profile("Prod Redis", ServiceKind::Redis, env);
@@ -3930,7 +3216,7 @@ async fn prod_redis_get_requires_prod_data_approval_and_redacts_value() {
 async fn never_send_row_values_blocks_redis_get_and_s3_read_text_without_provider_calls() {
     let env = Environment::Dev;
     let redis_profile = infra_profile("Redis", ServiceKind::Redis, env);
-    let bucket_profile = infra_profile("MinIO", ServiceKind::Minio, env);
+    let bucket_profile = infra_profile("MinIO", ServiceKind::S3, env);
     let redis_state = Arc::new(Mutex::new(FakeRedisState::new()));
     redis_state
         .lock()
@@ -4015,24 +3301,22 @@ fn tool_definitions_are_advertised_for_service_kinds_in_scope() {
         .into_iter()
         .filter_map(|tool| tool["function"]["name"].as_str().map(str::to_string))
         .collect::<Vec<_>>();
-    assert!(names.contains(&"list_connections".to_string()));
-    assert!(names.contains(&"queue_list".to_string()));
-    assert!(names.contains(&"queue_describe".to_string()));
-    assert!(names.contains(&"queue_peek".to_string()));
-    assert!(!names.contains(&"sql_probe".to_string()));
-    assert!(!names.contains(&"k8s_find".to_string()));
-    assert!(!names.contains(&"redis_get".to_string()));
-    assert!(!names.contains(&"s3_read_text".to_string()));
-    assert!(!names.contains(&"ci_build_log".to_string()));
+    assert!(names.iter().any(|i: &String| i == "list_connections"));
+    assert!(names.iter().any(|i: &String| i == "queue_list"));
+    assert!(names.iter().any(|i: &String| i == "queue_describe"));
+    assert!(names.iter().any(|i: &String| i == "queue_peek"));
+    assert!(!names.iter().any(|i: &String| i == "sql_probe"));
+    assert!(!names.iter().any(|i: &String| i == "redis_get"));
+    assert!(!names.iter().any(|i: &String| i == "s3_read_text"));
+    assert!(!names.iter().any(|i: &String| i == "ci_build_log"));
 }
 
 #[tokio::test]
-async fn non_sql_tools_cover_redis_s3_and_jenkins_with_redaction_and_k8s_fallback() {
+async fn non_sql_tools_cover_redis_s3_and_jenkins_with_redaction_and_policy() {
     let env = Environment::Dev;
     let redis_profile = infra_profile("Redis", ServiceKind::Redis, env);
-    let bucket_profile = infra_profile("MinIO", ServiceKind::Minio, env);
-    let jenkins_profile = infra_profile("Jenkins", ServiceKind::Jenkins, env);
-    let k8s_profile = infra_profile("Cluster", ServiceKind::Kubernetes, env);
+    let bucket_profile = infra_profile("MinIO", ServiceKind::S3, env);
+    let jenkins_profile = infra_profile("S3", ServiceKind::S3, env);
     let redis_state = Arc::new(Mutex::new(FakeRedisState::new()));
     {
         let mut state = redis_state.lock().unwrap();
@@ -4055,7 +3339,7 @@ async fn non_sql_tools_cover_redis_s3_and_jenkins_with_redaction_and_k8s_fallbac
         ),
     ));
     let jenkins_state = Arc::new(Mutex::new(
-        FakeJenkinsState::default()
+        FakeCiCdState::default()
             .with_job(JobSummary {
                 name: "deploy".to_string(),
                 full_name: "team/deploy".to_string(),
@@ -4080,22 +3364,9 @@ async fn non_sql_tools_cover_redis_s3_and_jenkins_with_redaction_and_k8s_fallbac
                 &["build started", "token=abc123", "done"],
             ),
     ));
-    let mut k8s_inner = FakeK8sState::new(vec![k8s_summary(
-        ResourceKind::Pod,
-        "default",
-        "api-0",
-        "Running",
-        StatusLevel::Ok,
-        Some("1/1 · 0 restarts"),
-    )]);
-    if let Some(pod) = k8s_inner.resources.first_mut() {
-        pod.reference.namespace = Some("default".to_string());
-    }
-    k8s_inner.list_all_unsupported = true;
-    let k8s_state = Arc::new(Mutex::new(k8s_inner));
     let (scope, registry) = build_infra_scope(
         env,
-        vec![redis_profile, bucket_profile, jenkins_profile, k8s_profile],
+        vec![redis_profile, bucket_profile, jenkins_profile],
         vec![
             Arc::new(FakeRedisFactory {
                 shared: redis_state.clone(),
@@ -4103,10 +3374,9 @@ async fn non_sql_tools_cover_redis_s3_and_jenkins_with_redaction_and_k8s_fallbac
             Arc::new(FakeBucketFactory {
                 shared: bucket_state.clone(),
             }),
-            Arc::new(FakeJenkinsFactory {
+            Arc::new(FakeCiCdFactory {
                 shared: jenkins_state.clone(),
             }),
-            Arc::new(FakeK8sFactory { shared: k8s_state }),
         ],
     );
     let transport = FakeTransport::chats(vec![
@@ -4133,35 +3403,30 @@ async fn non_sql_tools_cover_redis_s3_and_jenkins_with_redaction_and_k8s_fallbac
                 "ci_list_jobs",
                 json!({"connection":"c3","folder":"team","filter":"deploy"}),
             ),
-            (
-                "call_5",
-                "k8s_find",
-                json!({"connection":"c4","kind":"pods"}),
-            ),
         ]),
         assistant_tools(&[
             (
-                "call_6",
+                "call_5",
                 "ci_list_builds",
                 json!({"connection":"c3","job":"team/deploy","limit":5}),
             ),
             (
-                "call_7",
+                "call_6",
                 "ci_build_log",
                 json!({"connection":"c3","job":"team/deploy","number":18,"tail":10}),
             ),
-            ("call_8", "s3_list", json!({"connection":"c2"})),
+            ("call_7", "s3_list", json!({"connection":"c2"})),
         ]),
         assistant_text("All non-SQL tools worked [E1][E2][E3][E4][E5][E6][E7][E8]."),
     ]);
     let request = make_request(
-        "Inspect cached user keys, docs objects, deploy history and api pods",
+        "Inspect cached user keys, docs objects and deploy history",
         scope,
         registry,
     );
     let (result, _events) = run_with_events(transport, request, ToolCallingSupport::Native).await;
     let outcome = result.unwrap();
-    assert_eq!(outcome.evidence.len(), 8);
+    assert_eq!(outcome.evidence.len(), 7);
     assert!(
         outcome.evidence[0].body.contains("user:1"),
         "{}",
@@ -4193,30 +3458,25 @@ async fn non_sql_tools_cover_redis_s3_and_jenkins_with_redaction_and_k8s_fallbac
         outcome.evidence[3].body
     );
     assert!(
-        outcome.evidence[4].body.contains("api-0"),
+        outcome.evidence[4].body.contains("#18"),
         "{}",
         outcome.evidence[4].body
     );
     assert!(
-        outcome.evidence[5].body.contains("#18"),
+        outcome.evidence[5].body.contains("build started"),
         "{}",
         outcome.evidence[5].body
     );
     assert!(
-        outcome.evidence[6].body.contains("build started"),
+        !outcome.evidence[5].body.contains("abc123"),
+        "{}",
+        outcome.evidence[5].body
+    );
+    assert!(outcome.evidence[5].body.contains("[REDACTED]"));
+    assert!(
+        outcome.evidence[6].body.contains("docs") && outcome.evidence[6].body.contains("logs"),
         "{}",
         outcome.evidence[6].body
-    );
-    assert!(
-        !outcome.evidence[6].body.contains("abc123"),
-        "{}",
-        outcome.evidence[6].body
-    );
-    assert!(outcome.evidence[6].body.contains("[REDACTED]"));
-    assert!(
-        outcome.evidence[7].body.contains("docs") && outcome.evidence[7].body.contains("logs"),
-        "{}",
-        outcome.evidence[7].body
     );
     assert_eq!(redis_state.lock().unwrap().info_calls, 1);
     assert_eq!(jenkins_state.lock().unwrap().log_requests.len(), 1);
@@ -4659,12 +3919,12 @@ async fn mongo_metadata_tools_list_databases_collections_and_indexes() {
         "mongo_find",
     ] {
         assert!(
-            names.contains(&tool.to_string()),
+            names.iter().any(|i: &String| i == tool),
             "missing {tool}: {names:?}"
         );
     }
-    assert!(!names.contains(&"mongo_aggregate".to_string()));
-    assert!(!names.contains(&"mongo_insert".to_string()));
+    assert!(!names.iter().any(|i: &String| i == "mongo_aggregate"));
+    assert!(!names.iter().any(|i: &String| i == "mongo_insert"));
 
     let transport = FakeTransport::chats(vec![
         assistant_tools(&[
@@ -5171,90 +4431,6 @@ async fn casual_followup_does_not_trigger_evidence_pack() {
     let explicit_outcome = explicit_result.unwrap();
     assert!(explicit_outcome.tool_calls >= 1);
     assert!(!explicit_outcome.evidence.is_empty());
-}
-
-#[tokio::test]
-async fn k8s_find_falls_back_to_default_namespace_when_cluster_listing_is_forbidden() {
-    let env = Environment::Dev;
-    let profile = infra_profile("Cluster", ServiceKind::Kubernetes, env);
-    let mut k8s_inner = FakeK8sState::new(vec![k8s_summary(
-        ResourceKind::Pod,
-        "default",
-        "api-0",
-        "Running",
-        StatusLevel::Ok,
-        Some("1/1 · 0 restarts"),
-    )]);
-    k8s_inner.list_all_auth_error = true;
-    let k8s_state = Arc::new(Mutex::new(k8s_inner));
-    let (scope, registry) = build_infra_scope(
-        env,
-        vec![profile],
-        vec![Arc::new(FakeK8sFactory { shared: k8s_state })],
-    );
-    let transport = FakeTransport::chats(vec![
-        assistant_tools(&[(
-            "call_1",
-            "k8s_find",
-            json!({"connection":"c1","kind":"pods"}),
-        )]),
-        assistant_text("Found [E1]."),
-    ]);
-    let request = make_request("List pods", scope, registry);
-    let (result, events) = run_with_events(transport, request, ToolCallingSupport::Native).await;
-    assert!(failed_messages(&events).is_empty());
-    let outcome = result.unwrap();
-    assert_eq!(outcome.evidence.len(), 1);
-    let body = &outcome.evidence[0].body;
-    assert!(body.contains("not permitted"), "{body}");
-    assert!(body.contains("default namespace"), "{body}");
-    assert!(body.contains("api-0"), "{body}");
-}
-
-#[tokio::test]
-async fn k8s_logs_tail_cap_keeps_newest_lines_with_prefix_headroom() {
-    let env = Environment::Dev;
-    let profile = infra_profile("Cluster", ServiceKind::Kubernetes, env);
-    let lines = (0..150)
-        .map(|index| format!("old-{index} {}", "x".repeat(80)))
-        .chain(std::iter::once("NEWEST-LINE".to_string()))
-        .collect::<Vec<_>>();
-    let line_refs = lines.iter().map(String::as_str).collect::<Vec<_>>();
-    let k8s_state = Arc::new(Mutex::new(
-        FakeK8sState::new(Vec::new()).with_logs("api-0", false, &line_refs),
-    ));
-    let (scope, registry) = build_infra_scope(
-        env,
-        vec![profile],
-        vec![Arc::new(FakeK8sFactory { shared: k8s_state })],
-    );
-    let transport = FakeTransport::chats(vec![
-        assistant_tools(&[(
-            "call_1",
-            "k8s_logs",
-            json!({"connection":"c1","kind":"pods","namespace":"prod","name":"api-0","tail":200}),
-        )]),
-        assistant_text("Logs read [E1]."),
-    ]);
-    let mut request = make_request("Show recent pod logs for api-0", scope, registry);
-    request.limits.max_tool_result_bytes = 1024;
-    let (result, events) = run_with_events(transport, request, ToolCallingSupport::Native).await;
-    assert!(failed_messages(&events).is_empty());
-    let outcome = result.unwrap();
-    let evidence = &outcome.evidence[0];
-    assert!(evidence.truncated);
-    assert!(evidence.body.ends_with("NEWEST-LINE"), "{}", evidence.body);
-    assert!(
-        evidence.body.contains("earlier lines truncated"),
-        "{}",
-        evidence.body
-    );
-    assert!(!evidence.body.contains("old-0 "), "{}", evidence.body);
-    assert!(
-        evidence.body.len() <= 1024 - 256,
-        "{} bytes",
-        evidence.body.len()
-    );
 }
 
 #[tokio::test]

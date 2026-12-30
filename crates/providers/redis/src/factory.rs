@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use async_trait::async_trait;
-use kestrel_core::{
+use anvil_core::{
     AuthMethod, ConnectionProfile, ConnectionProvider, CoreResult, ProviderFactory, SecretStore,
     ServiceKind,
 };
+use async_trait::async_trait;
 
 use crate::config::RedisEndpoint;
 use crate::provider::RedisProvider;

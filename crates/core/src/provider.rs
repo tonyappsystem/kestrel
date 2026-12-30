@@ -23,7 +23,6 @@ use crate::plan::{ExecutionPlan, ExplainRequest};
 use crate::profile::{ConnectionProfile, ServiceKind};
 use crate::resource::{ResourceKind, ResourceProvider, StatusLevel};
 use crate::secrets::SecretStore;
-use crate::shell::ShellContext;
 use crate::sql_admin::SqlAdminProvider;
 use crate::sql_edit::{EditBatch, EditOutcome, Editability};
 
@@ -55,7 +54,7 @@ pub enum CellValue {
     Text(Arc<str>),
     /// Binary payload.
     Bytes(Arc<[u8]>),
-    /// Vendor specific representation that Kestrel renders verbatim.
+    /// Vendor specific representation that Anvil renders verbatim.
     Other(Arc<str>),
 }
 
@@ -1058,9 +1057,7 @@ pub trait CiCdProvider: ConnectionProvider {
 /// Connection dialog field that can offer live suggestions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileField {
-    /// Kubeconfig context names discovered from the profile's kubeconfig file.
-    KubeContext,
-    /// Databases/catalogs discovered from a reachable server.
+    /// Lists databases/catalogs discovered from a reachable server.
     Database,
 }
 
@@ -1080,8 +1077,7 @@ pub trait ProviderFactory: Send + Sync + 'static {
 
     /// Suggests values for `field` based on `draft`.
     ///
-    /// Used by the connection dialog to populate pickers (kube contexts, databases). Defaults to
-    /// no suggestions; factories that can discover values override this method.
+    /// Used by the connection dialog to populate pickers (databases). Defaults to no suggestions;
     fn suggestions(
         &self,
         _field: ProfileField,
@@ -1096,18 +1092,6 @@ pub trait ProviderFactory: Send + Sync + 'static {
         profile: &ConnectionProfile,
         secrets: Arc<dyn SecretStore>,
     ) -> CoreResult<Arc<dyn ConnectionProvider>>;
-
-    /// Builds the isolated shell context for `profile`, optionally scoped to `namespace`.
-    fn shell_context(
-        &self,
-        _profile: &ConnectionProfile,
-        _secrets: &dyn SecretStore,
-        _namespace: Option<&str>,
-    ) -> CoreResult<ShellContext> {
-        Err(CoreError::Unsupported(
-            "interactive shell is not supported for this service",
-        ))
-    }
 }
 
 /// Registry of provider factories, populated at application startup.
@@ -1143,8 +1127,8 @@ impl ProviderRegistry {
 
     /// The factory registered for `kind`, when there is one.
     ///
-    /// The connection dialog uses this to discover suggestions (kube contexts, databases) from the
-    /// provider that will eventually open the connection.
+    /// The connection dialog uses this to discover suggestions (databases) from the provider
+    /// that will eventually open the connection.
     pub fn get(&self, kind: ServiceKind) -> Option<Arc<dyn ProviderFactory>> {
         self.factories
             .read()
@@ -1627,8 +1611,8 @@ mod tests {
         assert_eq!(target.name, "api-0");
         assert_eq!(target.container.as_deref(), Some("api"));
 
-        let typed = LogTarget::new("api-0").with_kind(ResourceKind::Pod);
-        assert_eq!(typed.kind, Some(ResourceKind::Pod));
+        let typed = LogTarget::new("api-0").with_kind(ResourceKind::Other("Build".to_string()));
+        assert_eq!(typed.kind, Some(ResourceKind::Other("Build".to_string())));
 
         let line = LogLine::new("ready");
         assert_eq!(line.message, "ready");
@@ -1773,12 +1757,6 @@ mod tests {
         assert!(
             factory
                 .suggestions(ProfileField::Database, &profile)
-                .unwrap()
-                .is_empty()
-        );
-        assert!(
-            factory
-                .suggestions(ProfileField::KubeContext, &profile)
                 .unwrap()
                 .is_empty()
         );

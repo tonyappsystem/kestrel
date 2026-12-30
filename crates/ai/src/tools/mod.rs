@@ -1,11 +1,11 @@
-//! Tool definitions, argument parsing and dispatch for the Kestrel agent.
+//! Tool definitions, argument parsing and dispatch for the Anvil agent.
 
 use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use kestrel_core::{
+use anvil_core::{
     AgentEvent, AgentLimits, AgentPolicy, AgentScope, ApprovalDecision, ApprovalKind,
     ApprovalPreview, CoreError, Dialect, LogLine, LogRequest, LogStreamProvider, ScopedConnection,
     ServiceKind, SqlProposal,
@@ -20,8 +20,6 @@ use crate::redact;
 use crate::render;
 use crate::session::SessionCache;
 
-pub(crate) mod cicd;
-pub(crate) mod k8s;
 pub(crate) mod kv;
 pub(crate) mod mongo;
 pub(crate) mod object;
@@ -165,9 +163,6 @@ pub(crate) async fn execute(
         "queue_list" => queue::list(args, state, &cancel).await,
         "queue_describe" => queue::describe(args, state, &cancel).await,
         "queue_peek" => queue::peek(args, call_id, state, &cancel).await,
-        "k8s_find" => k8s::find(args, state, &cancel).await,
-        "k8s_describe" => k8s::describe(args, state, &cancel).await,
-        "k8s_logs" => k8s::logs(args, call_id, state, &cancel).await,
         "redis_scan" => kv::scan(args, state, &cancel).await,
         "redis_get" => kv::get(args, call_id, state, &cancel).await,
         "redis_info" => kv::info(args, state, &cancel).await,
@@ -177,10 +172,6 @@ pub(crate) async fn execute(
         "mongo_find" => mongo::find(args, call_id, state, &cancel).await,
         "s3_list" => object::list(args, state, &cancel).await,
         "s3_read_text" => object::read_text(args, call_id, state, &cancel).await,
-        "ci_list_jobs" => cicd::list_jobs(args, state, &cancel).await,
-        "ci_list_builds" => cicd::list_builds(args, state, &cancel).await,
-        "ci_describe_build" => cicd::describe_build(args, state, &cancel).await,
-        "ci_build_log" => cicd::build_log(args, call_id, state, &cancel).await,
         other => Err(ToolError::Failed(format!(
             "unknown or unavailable tool `{other}`"
         ))),
@@ -215,9 +206,6 @@ pub(crate) fn label_and_connection(
         "queue_list" => format!("Listing queues{suffix}"),
         "queue_describe" => format!("Describing queue{suffix}"),
         "queue_peek" => format!("Peeking messages{suffix}"),
-        "k8s_find" => format!("Finding Kubernetes resources{suffix}"),
-        "k8s_describe" => format!("Describing Kubernetes resource{suffix}"),
-        "k8s_logs" => format!("Streaming pod logs{suffix}"),
         "redis_scan" => format!("Scanning Redis keys{suffix}"),
         "redis_get" => format!("Reading Redis key{suffix}"),
         "redis_info" => format!("Reading Redis INFO{suffix}"),
@@ -451,65 +439,6 @@ pub(crate) fn definitions(scope: &AgentScope) -> Vec<Value> {
         ]);
     }
 
-    if policy::scope_has_kind(scope, ServiceKind::Kubernetes) {
-        tools.extend([
-            json!({
-                "type": "function",
-                "function": {
-                    "name": "k8s_find",
-                    "description": "List Kubernetes resources across namespaces: pods (default), deployments, services or namespaces. Filter by name substring and/or unhealthy status.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "connection": { "type": "string", "description": "Kubernetes connection alias from list_connections." },
-                            "kind": { "type": "string", "description": "Resource kind: pods, deployments, services or namespaces (default pods)." },
-                            "name": { "type": "string", "description": "Optional case-insensitive substring matched against resource names." },
-                            "unhealthy": { "type": "boolean", "description": "When true, only return unhealthy resources (warnings/errors, restarts, CrashLoopBackOff or non-Running pods)." }
-                        },
-                        "required": ["connection"]
-                    }
-                }
-            }),
-            json!({
-                "type": "function",
-                "function": {
-                    "name": "k8s_describe",
-                    "description": "Show the kubectl-describe-style diagnostics for one Kubernetes resource. Never returns the YAML manifest.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "connection": { "type": "string", "description": "Kubernetes connection alias from list_connections." },
-                            "kind": { "type": "string", "description": "Resource kind: pods, deployments, services, ..." },
-                            "namespace": { "type": "string", "description": "Optional namespace; defaults to the connection's namespace." },
-                            "name": { "type": "string", "description": "Resource name." }
-                        },
-                        "required": ["connection", "kind", "name"]
-                    }
-                }
-            }),
-            json!({
-                "type": "function",
-                "function": {
-                    "name": "k8s_logs",
-                    "description": "Fetch recent Kubernetes pod or deployment logs (non-following), optionally from the previous terminated container instance. Requires approval for Prod connections.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "connection": { "type": "string", "description": "Kubernetes connection alias from list_connections." },
-                            "kind": { "type": "string", "description": "Resource kind: pods or deployments." },
-                            "namespace": { "type": "string", "description": "Optional namespace; defaults to the connection's namespace." },
-                            "name": { "type": "string", "description": "Pod or deployment name." },
-                            "container": { "type": "string", "description": "Optional container name." },
-                            "tail": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum trailing lines to fetch (1-200, default 200)." },
-                            "previous": { "type": "boolean", "description": "When true, read logs from the previous terminated container instance." }
-                        },
-                        "required": ["connection", "kind", "name"]
-                    }
-                }
-            }),
-        ]);
-    }
-
     if policy::scope_has_kind(scope, ServiceKind::Redis) {
         tools.extend([
             json!({
@@ -634,7 +563,7 @@ pub(crate) fn definitions(scope: &AgentScope) -> Vec<Value> {
         ]);
     }
 
-    if policy::scope_has_kind(scope, ServiceKind::Minio) {
+    if policy::scope_has_kind(scope, ServiceKind::S3) {
         tools.extend([
             json!({
                 "type": "function",
@@ -644,7 +573,7 @@ pub(crate) fn definitions(scope: &AgentScope) -> Vec<Value> {
                     "parameters": {
                         "type": "object",
                         "properties": {
-                            "connection": { "type": "string", "description": "MinIO connection alias from list_connections." },
+                            "connection": { "type": "string", "description": "S3 connection alias from list_connections." },
                             "bucket": { "type": "string", "description": "Optional bucket name; omit to list buckets." },
                             "prefix": { "type": "string", "description": "Optional object key prefix." },
                             "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum entries to return (1-50, default 50)." }
@@ -661,82 +590,12 @@ pub(crate) fn definitions(scope: &AgentScope) -> Vec<Value> {
                     "parameters": {
                         "type": "object",
                         "properties": {
-                            "connection": { "type": "string", "description": "MinIO connection alias from list_connections." },
+                            "connection": { "type": "string", "description": "S3 connection alias from list_connections." },
                             "bucket": { "type": "string", "description": "Bucket name." },
                             "key": { "type": "string", "description": "Object key." },
                             "max_bytes": { "type": "integer", "minimum": 1, "maximum": 8192, "description": "Maximum bytes to read (1-8192, default 8192)." }
                         },
                         "required": ["connection", "bucket", "key"]
-                    }
-                }
-            }),
-        ]);
-    }
-
-    if policy::scope_has_kind(scope, ServiceKind::Jenkins) {
-        tools.extend([
-            json!({
-                "type": "function",
-                "function": {
-                    "name": "ci_list_jobs",
-                    "description": "List Jenkins jobs with their last build status, optionally starting from a folder path and/or filtered by name substring.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "connection": { "type": "string", "description": "Jenkins connection alias from list_connections." },
-                            "folder": { "type": "string", "description": "Optional Jenkins folder path to list; omit for the root." },
-                            "filter": { "type": "string", "description": "Optional case-insensitive substring matched against job names and paths." }
-                        },
-                        "required": ["connection"]
-                    }
-                }
-            }),
-            json!({
-                "type": "function",
-                "function": {
-                    "name": "ci_list_builds",
-                    "description": "List recent Jenkins builds of a job with number, result, timestamp and duration (max 10).",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "connection": { "type": "string", "description": "Jenkins connection alias from list_connections." },
-                            "job": { "type": "string", "description": "Full Jenkins job path." },
-                            "limit": { "type": "integer", "minimum": 1, "maximum": 10, "description": "Maximum builds to return (1-10, default 10)." }
-                        },
-                        "required": ["connection", "job"]
-                    }
-                }
-            }),
-            json!({
-                "type": "function",
-                "function": {
-                    "name": "ci_describe_build",
-                    "description": "Describe one Jenkins build: result, timestamps, causes, commits and redacted parameters.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "connection": { "type": "string", "description": "Jenkins connection alias from list_connections." },
-                            "job": { "type": "string", "description": "Full Jenkins job path." },
-                            "number": { "type": "integer", "minimum": 1, "description": "Build number." }
-                        },
-                        "required": ["connection", "job", "number"]
-                    }
-                }
-            }),
-            json!({
-                "type": "function",
-                "function": {
-                    "name": "ci_build_log",
-                    "description": "Fetch the tail of a Jenkins build log (non-following, max 200 lines). Requires approval on Prod connections.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "connection": { "type": "string", "description": "Jenkins connection alias from list_connections." },
-                            "job": { "type": "string", "description": "Full Jenkins job path." },
-                            "number": { "type": "integer", "minimum": 1, "description": "Build number." },
-                            "tail": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum trailing lines to fetch (1-200, default 200)." }
-                        },
-                        "required": ["connection", "job", "number"]
                     }
                 }
             }),
@@ -794,34 +653,6 @@ pub(crate) fn optional_u32(args: &Value, key: &str) -> Result<Option<u32>, ToolE
     u32::try_from(value)
         .map(Some)
         .map_err(|_| ToolError::Failed(format!("argument `{key}` is out of range")))
-}
-
-/// Parses an optional boolean argument, accepting `"true"`/`"false"` strings as well.
-pub(crate) fn optional_bool(args: &Value, key: &str) -> Result<Option<bool>, ToolError> {
-    let object = args_object(args)?;
-    let Some(value) = object.get(key) else {
-        return Ok(None);
-    };
-    if value.is_null() {
-        return Ok(None);
-    }
-    if let Some(flag) = value.as_bool() {
-        return Ok(Some(flag));
-    }
-    if let Some(text) = value.as_str() {
-        let trimmed = text.trim();
-        if trimmed.is_empty() {
-            return Ok(None);
-        }
-        match trimmed.to_ascii_lowercase().as_str() {
-            "true" | "1" | "yes" => return Ok(Some(true)),
-            "false" | "0" | "no" => return Ok(Some(false)),
-            _ => {}
-        }
-    }
-    Err(ToolError::Failed(format!(
-        "argument `{key}` must be a boolean"
-    )))
 }
 
 /// Requires user approval according to `kind`, serializing prompts and pausing timeouts.
@@ -1232,7 +1063,7 @@ pub(crate) fn resolve_sql(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::{CoreResult, LogLine, LogRequest, LogTarget};
+    use anvil_core::{CoreResult, LogLine, LogRequest, LogTarget};
 
     enum ScriptItem {
         Line(String),

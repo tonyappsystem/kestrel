@@ -2,14 +2,16 @@
 import DemoCommand from './DemoCommand.astro';
 import OtherPlatforms from './OtherPlatforms.astro';
 
-const releasesUrl = 'https://github.com/sequester0/kestrel/releases/latest';
+const releasesUrl = 'https://github.com/sequester0/anvil/releases/latest';
 const services = [
   { name: 'PostgreSQL', slug: 'postgres' },
-  { name: 'SQL Server', slug: 'mssql' },
   { name: 'MongoDB', slug: 'mongodb' },
   { name: 'Redis', slug: 'redis' },
   { name: 'RabbitMQ', slug: 'rabbitmq' },
-  { name: 'Kubernetes', slug: 'kubernetes' },
+  { name: 'SQLite', slug: 'sqlite' },
+  { name: 'NATS', slug: 'nats' },
+  { name: 'MQTT', slug: 'mqtt' },
+  { name: 'Web Server', slug: 'webserver' },
   { name: 'MinIO', slug: 'minio' },
   { name: 'Jenkins', slug: 'jenkins' },
 ];
@@ -75,13 +77,13 @@ const services = [
                 <path d="m4.5 6.25 1.75 1.75L4.5 9.75M8.25 10h3" />
               </svg>
             </span>
-            <span class="os-download-label" data-os-label="default">Download Kestrel</span>
+            <span class="os-download-label" data-os-label="default">Download Anvil</span>
             <span class="os-download-label" data-os-label="windows">Download for Windows</span>
             <span class="os-download-label" data-os-label="macos">Download for macOS</span>
             <span class="os-download-label" data-os-label="linux">Download for Linux</span>
           </a>
           <a
-            href="https://github.com/sequester0/kestrel"
+            href="https://github.com/sequester0/anvil"
             target="_blank"
             rel="noreferrer"
             class="btn btn-star h-11 px-4 text-[14px]"

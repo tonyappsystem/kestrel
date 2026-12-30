@@ -10,9 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use async_trait::async_trait;
-use futures_util::TryStreamExt as _;
-use kestrel_core::{
+use anvil_core::{
     CancellationToken, CellValue, ColumnMeta, ConnectionProfile, ConnectionProvider, CoreError,
     CoreResult, DiagramSchema, DiagramScope, Dialect, EditBatch, EditColumn, EditOutcome,
     EditTarget, Editability, ExecutionPlan, ExplainMode, ExplainRequest, MAX_DIAGRAM_TABLES,
@@ -22,6 +20,8 @@ use kestrel_core::{
     ensure_writable, mssql_convert_expression, parse_mssql_showplans, parse_object_name,
     quote_tsql_ident, raw_only_plan, single_table_select, sql_guard, validate_batch,
 };
+use async_trait::async_trait;
+use futures_util::TryStreamExt as _;
 use tiberius::{Config, QueryItem, QueryStream, Row, ToSql};
 use tokio::sync::Mutex;
 use uuid::Uuid;
@@ -936,7 +936,7 @@ async fn load_triggers_on_client(
     client: &mut MssqlClient,
     object_id: i32,
     name: &str,
-) -> CoreResult<Vec<kestrel_core::TriggerInfo>> {
+) -> CoreResult<Vec<anvil_core::TriggerInfo>> {
     let result =
         match inspect_query_on_client(client, metadata::OBJECT_TRIGGERS, &[&object_id]).await {
             Ok(rows) => rows
@@ -1484,8 +1484,7 @@ impl ProviderFactory for MssqlProviderFactory {
         profile.kind == ServiceKind::Mssql
             && matches!(
                 profile.auth,
-                kestrel_core::AuthMethod::Credentials { .. }
-                    | kestrel_core::AuthMethod::WindowsAuth
+                anvil_core::AuthMethod::Credentials { .. } | anvil_core::AuthMethod::WindowsAuth
             )
     }
 
@@ -2051,7 +2050,7 @@ async fn best_effort_rollback(client: &mut MssqlClient) {
 
 #[cfg(test)]
 mod tests {
-    use kestrel_core::{
+    use anvil_core::{
         AdminObjectKind, AuthMethod, Environment, InMemorySecretStore, SecretKey, TabularResult,
     };
 
@@ -2364,10 +2363,10 @@ mod tests {
         };
         let row = RowEdit {
             key: vec![CellValue::text("2026-12-17 12:34:56")],
-            cells: vec![kestrel_core::CellEdit {
+            cells: vec![anvil_core::CellEdit {
                 col: 2,
                 old: CellValue::Null,
-                new: kestrel_core::EditValue::Text(Arc::from("updated")),
+                new: anvil_core::EditValue::Text(Arc::from("updated")),
             }],
         };
         let sql = build_readback_sql(&target, &row).expect("readback sql");
@@ -2537,12 +2536,12 @@ mod tests {
     #[tokio::test]
     async fn apply_role_change_is_unsupported_for_mssql() {
         let provider = offline(false);
-        let change = kestrel_core::RoleChange {
+        let change = anvil_core::RoleChange {
             original: None,
-            desired: kestrel_core::RoleSpec {
+            desired: anvil_core::RoleSpec {
                 name: "new_role".to_string(),
                 comment: None,
-                attributes: kestrel_core::RoleAttributes::default(),
+                attributes: anvil_core::RoleAttributes::default(),
                 grants: std::collections::BTreeMap::new(),
             },
             password: None,

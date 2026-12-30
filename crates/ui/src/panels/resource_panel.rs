@@ -1,12 +1,13 @@
-//! Read-only YAML / Describe viewer for one cluster resource.
+//! Read-only YAML / Describe viewer for one resource.
 //!
 //! The panel does not know which backend produced the resource: it loads a
 //! [`ResourceDetail`] through the [`ResourceProvider`] capability of the connection session, so
-//! Kubernetes and any future cluster provider share the same viewer. Refreshing re-fetches the
-//! detail without rebuilding the tab, and every stale response is dropped by a generation guard.
+//! every resource provider shares the same viewer. Refreshing re-fetches the detail without
+//! rebuilding the tab, and every stale response is dropped by a generation guard.
 
 use std::sync::Arc;
 
+use anvil_core::{AgentFocus, ConnectionColor, ResourceDetail, ResourceProvider, ResourceRef};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel as DockPanel, PanelEvent};
 use gpui_kit::component::spinner::Spinner;
@@ -15,9 +16,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{
-    AgentFocus, ConnectionColor, ResourceDetail, ResourceProvider, ResourceRef, ServiceKind,
-};
 use uuid::Uuid;
 
 use crate::connection_color;
@@ -35,7 +33,7 @@ const TOOLBAR_HEIGHT: Pixels = px(40.);
 pub enum ResourceTab {
     /// YAML manifest.
     Yaml,
-    /// `kubectl describe`-style text.
+    /// Human-readable describe text.
     Describe,
 }
 
@@ -71,13 +69,6 @@ pub enum ResourcePanelEvent {
         focus: AgentFocus,
         /// Prefilled or immediately launched prompt.
         prompt: String,
-    },
-    /// The user asked to open an interactive terminal scoped to this resource.
-    OpenTerminal {
-        /// Connection the terminal belongs to.
-        connection_id: Uuid,
-        /// Namespace override (a Namespace resource's own name, or the resource's namespace).
-        namespace: Option<String>,
     },
 }
 
@@ -160,15 +151,6 @@ impl ResourcePanel {
     /// Currently selected representation.
     pub fn tab(&self) -> ResourceTab {
         self.tab
-    }
-
-    /// Namespace a terminal opened from this resource should use.
-    pub fn terminal_namespace(&self) -> Option<String> {
-        if self.reference.kind == kestrel_core::ResourceKind::Namespace {
-            Some(self.reference.name.clone())
-        } else {
-            self.reference.namespace.clone()
-        }
     }
 
     /// Loads the YAML and describe text again.
@@ -272,23 +254,6 @@ impl ResourcePanel {
                         .child(notice.text.clone()),
                 )
             })
-            .when(self.provider.kind() == ServiceKind::Kubernetes, |this| {
-                this.child(
-                    Button::new("resource-terminal")
-                        .ghost()
-                        .xsmall()
-                        .icon(crate::icons::Lucide::SquareTerminal)
-                        .label("Terminal")
-                        .tooltip("Open a terminal in this namespace")
-                        .debug_selector(|| "resource-terminal".to_string())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.emit(ResourcePanelEvent::OpenTerminal {
-                                connection_id: this.connection_id,
-                                namespace: this.terminal_namespace(),
-                            });
-                        })),
-                )
-            })
             .child(
                 Button::new("resource-diagnose-ai")
                     .ghost()
@@ -300,7 +265,9 @@ impl ResourcePanel {
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.emit(ResourcePanelEvent::OpenCopilot {
                             focus: this.agent_focus(),
-                            prompt: "Diagnose this Kubernetes resource. Check its status, restart/termination reasons, and recent/previous logs.".to_string(),
+                            prompt:
+                                "Diagnose this resource. Check its status, events, and recent logs."
+                                    .to_string(),
                         });
                     })),
             )
@@ -516,15 +483,15 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
+    use anvil_core::{
+        ConnectionProvider, CoreResult, ResourceDetail, ResourceKind, ResourceProvider,
+        ResourceRef, ServiceKind,
+    };
     use async_trait::async_trait;
     use gpui_kit::AppContext as _;
     use gpui_kit::component::Root;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{Entity, TestAppContext, VisualTestContext, px};
-    use kestrel_core::{
-        ConnectionProvider, CoreResult, ResourceDetail, ResourceKind, ResourceProvider,
-        ResourceRef, ServiceKind,
-    };
     use uuid::Uuid;
 
     use super::{ResourcePanel, ResourcePanelEvent, ResourceTab};
@@ -541,7 +508,7 @@ mod tests {
         }
 
         fn kind(&self) -> ServiceKind {
-            ServiceKind::Kubernetes
+            ServiceKind::Redis
         }
 
         fn read_only(&self) -> bool {
@@ -560,7 +527,8 @@ mod tests {
     #[async_trait]
     impl ResourceProvider for FakeResources {
         fn root_kinds(&self) -> &[ResourceKind] {
-            &[ResourceKind::Namespace]
+            static KINDS: std::sync::OnceLock<Vec<ResourceKind>> = std::sync::OnceLock::new();
+            KINDS.get_or_init(|| vec![ResourceKind::Other("Database".to_string())])
         }
 
         fn child_kinds(&self, _parent: &ResourceKind) -> &[ResourceKind] {
@@ -571,7 +539,7 @@ mod tests {
             &self,
             _kind: &ResourceKind,
             _namespace: Option<&str>,
-        ) -> CoreResult<Vec<kestrel_core::ResourceSummary>> {
+        ) -> CoreResult<Vec<anvil_core::ResourceSummary>> {
             Ok(Vec::new())
         }
 
@@ -579,7 +547,7 @@ mod tests {
             self.calls.fetch_add(1, Ordering::SeqCst);
             Ok(ResourceDetail {
                 yaml: format!(
-                    "apiVersion: v1\nkind: Pod\nmetadata:\n  name: {}\n",
+                    "apiVersion: v1\nkind: Database\nmetadata:\n  name: {}\n",
                     reference.name
                 ),
                 describe: format!(
@@ -613,7 +581,7 @@ mod tests {
         let capture = captured.clone();
         let (_, vcx) = cx.add_window_view(move |window, cx| {
             let reference = ResourceRef {
-                kind: ResourceKind::Pod,
+                kind: ResourceKind::Other("Database".to_string()),
                 namespace: Some("payments".to_string()),
                 name: "api-7d9f8c-x2k9p".to_string(),
             };
@@ -697,7 +665,7 @@ mod tests {
         let (_, vcx) = cx.add_window_view(move |window, cx| {
             let provider = Arc::new(FailingResources);
             let reference = ResourceRef {
-                kind: ResourceKind::Pod,
+                kind: ResourceKind::Other("Database".to_string()),
                 namespace: Some("payments".to_string()),
                 name: "broken".to_string(),
             };
@@ -722,7 +690,7 @@ mod tests {
         }
 
         fn kind(&self) -> ServiceKind {
-            ServiceKind::Kubernetes
+            ServiceKind::Redis
         }
 
         fn read_only(&self) -> bool {
@@ -741,7 +709,8 @@ mod tests {
     #[async_trait]
     impl ResourceProvider for FailingResources {
         fn root_kinds(&self) -> &[ResourceKind] {
-            &[ResourceKind::Namespace]
+            static KINDS: std::sync::OnceLock<Vec<ResourceKind>> = std::sync::OnceLock::new();
+            KINDS.get_or_init(|| vec![ResourceKind::Other("Database".to_string())])
         }
 
         fn child_kinds(&self, _parent: &ResourceKind) -> &[ResourceKind] {
@@ -752,47 +721,14 @@ mod tests {
             &self,
             _kind: &ResourceKind,
             _namespace: Option<&str>,
-        ) -> CoreResult<Vec<kestrel_core::ResourceSummary>> {
+        ) -> CoreResult<Vec<anvil_core::ResourceSummary>> {
             Ok(Vec::new())
         }
 
         async fn inspect(&self, _reference: &ResourceRef) -> CoreResult<ResourceDetail> {
-            Err(kestrel_core::CoreError::Connection(
+            Err(anvil_core::CoreError::Connection(
                 "the API server rejected the request".to_string(),
             ))
-        }
-    }
-
-    #[gpui_kit::test]
-    fn terminal_button_emits_open_terminal_with_resource_namespace(cx: &mut TestAppContext) {
-        let (panel, _provider, vcx) = build_panel(cx);
-        settle(vcx, |vcx| {
-            panel.read_with(vcx, |panel, _| panel.detail.data().is_some())
-        });
-        let events = Rc::new(RefCell::new(Vec::new()));
-        let events_for_subscription = events.clone();
-        let _subscription = vcx.update(|_, cx| {
-            cx.subscribe(&panel, move |_, event: &ResourcePanelEvent, _| {
-                events_for_subscription.borrow_mut().push(event.clone());
-            })
-        });
-        vcx.update(|window, cx| window.render_frame(cx));
-        assert!(
-            vcx.debug_bounds("resource-terminal").is_some(),
-            "Kubernetes resources show the Terminal toolbar button"
-        );
-        vcx.update(|window, cx| window.click("resource-terminal", cx));
-        match events.borrow().as_slice() {
-            [
-                ResourcePanelEvent::OpenTerminal {
-                    connection_id,
-                    namespace,
-                },
-            ] => {
-                assert_eq!(*connection_id, Uuid::nil());
-                assert_eq!(namespace.as_deref(), Some("payments"));
-            }
-            other => panic!("expected one OpenTerminal event, got {other:?}"),
         }
     }
 
@@ -821,7 +757,7 @@ mod tests {
                 assert_eq!(focus, &expected_focus);
                 assert_eq!(
                     prompt,
-                    "Diagnose this Kubernetes resource. Check its status, restart/termination reasons, and recent/previous logs."
+                    "Diagnose this resource. Check its status, events, and recent logs."
                 );
             }
             other => panic!("expected one OpenCopilot event, got {other:?}"),

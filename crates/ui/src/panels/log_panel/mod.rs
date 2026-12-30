@@ -1,4 +1,4 @@
-//! Live log panel for one pod, deployment or build target.
+//! Live log panel for one log target.
 //!
 //! The panel owns a bounded [`LogBuffer`] and a stream lifecycle. Opening it (or pressing
 //! Restart) starts `LogStreamProvider::stream_logs` on the shared Tokio runtime and reads the
@@ -17,6 +17,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use anvil_core::log_level::LogLevel;
+use anvil_core::{
+    CancellationToken, ConnectionColor, CoreError, CoreResult, LogAnalysisRequest,
+    LogAnalysisResponse, LogLine, LogRequest, LogStreamProvider, LogTarget,
+};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel as DockPanel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -27,11 +32,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::log_level::LogLevel;
-use kestrel_core::{
-    CancellationToken, ConnectionColor, CoreError, CoreResult, LogAnalysisRequest,
-    LogAnalysisResponse, LogLine, LogRequest, LogStreamProvider, LogTarget, ServiceKind,
-};
 use uuid::Uuid;
 
 use crate::connection_color;
@@ -82,18 +82,6 @@ pub struct LogSource {
     pub tail_lines: Option<usize>,
 }
 
-/// Events raised by [`LogPanel`] for the workspace to handle.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LogPanelEvent {
-    /// Open an interactive Kubernetes terminal scoped to this log target's namespace.
-    OpenTerminal {
-        /// Connection the terminal belongs to.
-        connection_id: Uuid,
-        /// Namespace of the log target, when known.
-        namespace: Option<String>,
-    },
-}
-
 /// Lifecycle of the log stream feeding the panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamStatus {
@@ -136,8 +124,7 @@ enum LevelGroup {
 /// A dockable log console bound to one [`LogTarget`].
 pub struct LogPanel {
     source: LogSource,
-    /// Service kind of the connection profile, used to gate Kubernetes-only actions.
-    profile_kind: Option<ServiceKind>,
+    profile_kind: Option<anvil_core::ServiceKind>,
     connection_color: Option<ConnectionColor>,
     focus_handle: FocusHandle,
     filter_input: Entity<InputState>,
@@ -176,7 +163,7 @@ impl LogPanel {
     pub fn new_with_profile_kind(
         source: LogSource,
         connection_color: Option<ConnectionColor>,
-        profile_kind: Option<ServiceKind>,
+        profile_kind: Option<anvil_core::ServiceKind>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -219,6 +206,14 @@ impl LogPanel {
         this
     }
 
+    pub fn set_profile_kind(
+        &mut self,
+        kind: Option<anvil_core::ServiceKind>,
+        _cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.profile_kind = kind;
+    }
+
     /// Connection the stream belongs to.
     pub fn connection_id(&self) -> Uuid {
         self.source.connection_id
@@ -230,15 +225,6 @@ impl LogPanel {
             return;
         }
         self.connection_color = color;
-        cx.notify();
-    }
-
-    /// Updates the connection service kind used to gate Kubernetes-only actions.
-    pub fn set_profile_kind(&mut self, profile_kind: Option<ServiceKind>, cx: &mut Context<Self>) {
-        if self.profile_kind == profile_kind {
-            return;
-        }
-        self.profile_kind = profile_kind;
         cx.notify();
     }
 
@@ -606,6 +592,7 @@ impl LogPanel {
         cx.notify();
     }
 
+    #[allow(clippy::large_unopt_stack_frames)]
     fn render_toolbar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let (paused, paused_new, case_sensitive, mask, visible, total) = {
@@ -734,23 +721,6 @@ impl LogPanel {
             .child(level_chips)
             .child(div().flex_1().min_w_0())
             .child(pause)
-            .when(self.profile_kind == Some(ServiceKind::Kubernetes), |this| {
-                this.child(
-                    Button::new("log-terminal")
-                        .ghost()
-                        .xsmall()
-                        .icon(Icon::from(Lucide::SquareTerminal))
-                        .label("Terminal")
-                        .tooltip("Open a Kubernetes terminal in this namespace")
-                        .debug_selector(|| "log-terminal".to_string())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.emit(LogPanelEvent::OpenTerminal {
-                                connection_id: this.source.connection_id,
-                                namespace: this.source.target.namespace.clone(),
-                            });
-                        })),
-                )
-            })
             .child(
                 Button::new("log-follow")
                     .ghost()
@@ -1166,7 +1136,6 @@ impl Focusable for LogPanel {
 }
 
 impl EventEmitter<PanelEvent> for LogPanel {}
-impl EventEmitter<LogPanelEvent> for LogPanel {}
 
 impl BasePanel for LogPanel {
     fn panel_name(&self) -> &'static str {
@@ -1479,23 +1448,22 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
+    use anvil_core::{
+        CancellationToken, CoreResult, InMemoryProfileStore, InMemorySecretStore, LogLine,
+        LogRequest, LogStreamProvider, LogTarget, ProfileService, ProviderRegistry, SecretStore,
+    };
     use async_trait::async_trait;
     use gpui_kit::component::Root;
     use gpui_kit::component::dock::BasePanel as _;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, Entity, SharedString, TestAppContext, VisualTestContext, px};
-    use kestrel_core::{
-        CancellationToken, CoreResult, InMemoryProfileStore, InMemorySecretStore, LogLine,
-        LogRequest, LogStreamProvider, LogTarget, ProfileService, ProviderRegistry, SecretStore,
-        ServiceKind,
-    };
     use tokio::sync::mpsc;
     use uuid::Uuid;
 
     use super::buffer::{LevelMask, LogBuffer};
     use super::{
-        AiAnalysisState, LogPanel, LogPanelEvent, LogSource, StreamStatus, analysis_lines,
-        format_count, write_export,
+        AiAnalysisState, LogPanel, LogSource, StreamStatus, analysis_lines, format_count,
+        write_export,
     };
     use crate::runtime::TokioRuntime;
     use crate::state::AppServices;
@@ -1598,43 +1566,6 @@ mod tests {
         provider: Arc<FakeLogs>,
     ) -> (Entity<LogPanel>, &mut VisualTestContext) {
         let (panel, vcx, _ai) = build_panel_with_ai(cx, provider);
-        (panel, vcx)
-    }
-
-    fn build_panel_with_kind(
-        cx: &mut TestAppContext,
-        provider: Arc<FakeLogs>,
-        kind: ServiceKind,
-        namespace: Option<String>,
-    ) -> (Entity<LogPanel>, &mut VisualTestContext) {
-        cx.executor().allow_parking();
-        cx.update(install_runtime);
-
-        let captured: Rc<RefCell<Option<Entity<LogPanel>>>> = Rc::new(RefCell::new(None));
-        let capture = captured.clone();
-        let (_, vcx) = cx.add_window_view(move |window, cx| {
-            let source = LogSource {
-                connection_id: Uuid::new_v4(),
-                title: SharedString::from("api-0"),
-                provider: provider.clone(),
-                target: LogTarget {
-                    kind: None,
-                    namespace,
-                    name: "api-0".to_string(),
-                    container: None,
-                },
-                follow: true,
-                tail_lines: None,
-            };
-            let panel =
-                cx.new(|cx| LogPanel::new_with_profile_kind(source, None, Some(kind), window, cx));
-            capture.borrow_mut().replace(panel.clone());
-            Root::new(panel, window, cx)
-        });
-        let panel = captured
-            .borrow_mut()
-            .take()
-            .expect("the window builds the log panel");
         (panel, vcx)
     }
 
@@ -2039,51 +1970,6 @@ mod tests {
             body.size.height > px(40.),
             "the virtualized body needs real height, got {:?}",
             body.size.height
-        );
-    }
-
-    #[gpui_kit::test]
-    fn terminal_button_is_kubernetes_only_and_emits_the_target_namespace(cx: &mut TestAppContext) {
-        let provider = FakeLogs::new(vec![line("started")], false);
-        let (panel, vcx) = build_panel_with_kind(
-            cx,
-            provider,
-            ServiceKind::Kubernetes,
-            Some("payments".into()),
-        );
-        settle(vcx, |vcx| {
-            panel.read_with(vcx, |panel, _| panel.status == StreamStatus::Ended)
-        });
-        let events = Rc::new(RefCell::new(Vec::new()));
-        let events_for_subscription = events.clone();
-        let _subscription = vcx.update(|_, cx| {
-            cx.subscribe(&panel, move |_, event: &LogPanelEvent, _| {
-                events_for_subscription.borrow_mut().push(event.clone());
-            })
-        });
-        let connection_id = panel.read_with(vcx, |panel, _| panel.connection_id());
-
-        vcx.update(|window, cx| window.render_frame(cx));
-        assert!(
-            vcx.debug_bounds("log-terminal").is_some(),
-            "Kubernetes log panels show the Terminal toolbar button"
-        );
-        vcx.update(|window, cx| window.click("log-terminal", cx));
-        assert_eq!(
-            events.borrow().clone(),
-            vec![LogPanelEvent::OpenTerminal {
-                connection_id,
-                namespace: Some("payments".to_string()),
-            }]
-        );
-
-        panel.update(vcx, |panel, cx| {
-            panel.set_profile_kind(Some(ServiceKind::Jenkins), cx)
-        });
-        vcx.update(|window, cx| window.render_frame(cx));
-        assert!(
-            vcx.debug_bounds("log-terminal").is_none(),
-            "Jenkins log panels must not show the Kubernetes terminal button"
         );
     }
 

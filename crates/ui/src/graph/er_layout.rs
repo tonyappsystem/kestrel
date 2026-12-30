@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use kestrel_core::{DiagramSchema, TableId};
+use anvil_core::{DiagramSchema, TableId};
 
 /// Width of one table card in world units.
 pub const ER_CARD_W: f32 = 240.0;
@@ -321,7 +321,7 @@ fn reorder_layer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::{DiagramColumn, DiagramRelation, DiagramTable, MAX_DIAGRAM_TABLES};
+    use anvil_core::{DiagramColumn, DiagramRelation, DiagramTable, MAX_DIAGRAM_TABLES};
 
     fn table(id: &str, columns: usize) -> DiagramTable {
         DiagramTable {

@@ -6,6 +6,7 @@
 
 use std::rc::Rc;
 
+use anvil_core::ServiceKind;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::{Confirm, DialogClose, DialogFooter, DialogId};
 use gpui_kit::component::{
@@ -13,7 +14,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::ServiceKind;
 
 use crate::icons::service_brand_icon;
 use crate::service_menu::{SERVICE_GROUPS, service_kinds};
@@ -362,7 +362,7 @@ pub fn open_service_picker_dialog_with_imports(
 
 #[cfg(test)]
 mod tests {
-    use kestrel_core::ServiceKind;
+    use anvil_core::ServiceKind;
 
     use super::ServicePickerState;
 
@@ -375,14 +375,14 @@ mod tests {
         state.move_down();
         assert_eq!(state.selected_kind(), ServiceKind::MongoDb);
         state.move_down();
-        assert_eq!(state.selected_kind(), ServiceKind::Redis);
+        assert_eq!(state.selected_kind(), ServiceKind::Sqlite);
         state.move_up();
         assert_eq!(state.selected_kind(), ServiceKind::MongoDb);
         state.move_up();
         state.move_up();
         assert_eq!(state.selected_kind(), ServiceKind::Postgres);
         state.move_up();
-        assert_eq!(state.selected_kind(), ServiceKind::Jenkins);
+        assert_eq!(state.selected_kind(), ServiceKind::S3);
         state.move_down();
         assert_eq!(state.selected_kind(), ServiceKind::Postgres);
     }
@@ -392,7 +392,7 @@ mod tests {
         let mut state = ServicePickerState::new();
         state.select(5);
         assert!(state.is_selected(5));
-        assert_eq!(state.selected_kind(), ServiceKind::Minio);
+        assert_eq!(state.selected_kind(), ServiceKind::RabbitMq);
         state.select(99);
         assert_eq!(state.selected(), 5);
 

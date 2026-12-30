@@ -1,13 +1,13 @@
-//! RabbitMQ [`QueueProvider`](kestrel_core::QueueProvider) for Kestrel.
+//! RabbitMQ [`QueueProvider`](anvil_core::QueueProvider) for Anvil.
 //!
 //! Queue browsing and publishing go through the RabbitMQ management HTTP API
-//! (`http://host:15672/api/...`), reusing [`kestrel_provider_http`] for Basic authentication, the
+//! (`http://host:15672/api/...`), reusing [`anvil_provider_http`] for Basic authentication, the
 //! shared rustls client and error mapping. The crate is split into small, independently tested
 //! pieces:
 //!
-//! - [`factory`] implements [`kestrel_core::ProviderFactory`] for
-//!   [`kestrel_core::ServiceKind::RabbitMq`].
-//! - [`model`] deserializes management API records into Kestrel's provider-neutral types.
+//! - [`factory`] implements [`anvil_core::ProviderFactory`] for
+//!   [`anvil_core::ServiceKind::RabbitMq`].
+//! - [`model`] deserializes management API records into Anvil's provider-neutral types.
 //! - [`path`] builds percent-encoded endpoint paths for vhosts, queues and exchanges.
 //! - [`provider`] implements the connection, queue and thin resource capabilities.
 //!

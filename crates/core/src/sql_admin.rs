@@ -205,7 +205,7 @@ pub enum GrantTarget {
     },
 }
 
-/// PostgreSQL privilege kinds managed by Kestrel.
+/// PostgreSQL privilege kinds managed by Anvil.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Privilege {
     /// `SELECT`.

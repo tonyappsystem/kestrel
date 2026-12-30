@@ -116,11 +116,11 @@ mod tests {
 
     #[test]
     fn valid_json_is_pretty_printed_and_reported() {
-        let (pretty, is_json) = pretty_json_or_raw(r#"{"name":"kestrel","ports":[1,2]}"#);
+        let (pretty, is_json) = pretty_json_or_raw(r#"{"name":"anvil","ports":[1,2]}"#);
         assert!(is_json);
         assert_eq!(
             pretty,
-            "{\n  \"name\": \"kestrel\",\n  \"ports\": [\n    1,\n    2\n  ]\n}"
+            "{\n  \"name\": \"anvil\",\n  \"ports\": [\n    1,\n    2\n  ]\n}"
         );
 
         let (scalar, is_json) = pretty_json_or_raw("42");

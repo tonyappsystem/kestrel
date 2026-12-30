@@ -46,7 +46,7 @@ impl KeyringSecretStore {
 
 impl Default for KeyringSecretStore {
     fn default() -> Self {
-        Self::new("kestrel")
+        Self::new("anvil")
     }
 }
 
@@ -211,12 +211,12 @@ mod tests {
     }
 
     #[test]
-    fn keyring_store_default_uses_kestrel_service() {
+    fn keyring_store_default_uses_anvil_service() {
         let store = KeyringSecretStore::default();
-        assert_eq!(store.service, "kestrel");
+        assert_eq!(store.service, "anvil");
 
-        let custom = KeyringSecretStore::new("kestrel-test");
-        assert_eq!(custom.service, "kestrel-test");
+        let custom = KeyringSecretStore::new("anvil-test");
+        assert_eq!(custom.service, "anvil-test");
     }
 
     #[test]

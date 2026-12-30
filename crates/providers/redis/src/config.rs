@@ -1,14 +1,12 @@
-//! Translation of a Kestrel [`ConnectionProfile`] into a `redis` endpoint.
+//! Translation of a Anvil [`ConnectionProfile`] into a `redis` endpoint.
 //!
-//! Kestrel's Redis profiles are plaintext only: [`ServiceKind::supports_tls_mode`] is `false` for
+//! Anvil's Redis profiles are plaintext only: [`ServiceKind::supports_tls_mode`] is `false` for
 //! Redis and the `redis` crate is compiled with zero TLS features. A `rediss://` URL is therefore
 //! rejected instead of silently downgrading to plaintext.
 
 use std::fmt;
 
-use kestrel_core::{
-    AuthMethod, ConnectionProfile, CoreError, CoreResult, SecretStore, ServiceKind,
-};
+use anvil_core::{AuthMethod, ConnectionProfile, CoreError, CoreResult, SecretStore, ServiceKind};
 use redis::{
     ConnectionAddr, ConnectionInfo, IntoConnectionInfo, ProtocolVersion, RedisConnectionInfo,
 };
@@ -19,7 +17,7 @@ pub const DEFAULT_PORT: u16 = 6379;
 /// Number of logical databases reported when `CONFIG GET databases` is unavailable.
 ///
 /// `CONFIG GET` is disabled on many managed Redis services, so
-/// [`KeyValueProvider::list_databases`](kestrel_core::KeyValueProvider::list_databases)
+/// [`KeyValueProvider::list_databases`](anvil_core::KeyValueProvider::list_databases)
 /// falls back to the historical default instead of failing the whole listing.
 pub const DEFAULT_DATABASES: u32 = 16;
 
@@ -102,7 +100,7 @@ impl RedisEndpoint {
 
         if starts_with_ignore_ascii_case(raw, "rediss://") {
             return Err(CoreError::InvalidProfile(
-                "Redis TLS is not supported by Kestrel".to_string(),
+                "Redis TLS is not supported by Anvil".to_string(),
             ));
         }
 
@@ -171,7 +169,7 @@ impl RedisEndpoint {
     /// Builds the driver connection info for one logical database.
     ///
     /// Passing `db` explicitly lets
-    /// [`KeyValueProvider::for_database`](kestrel_core::KeyValueProvider::for_database) open a
+    /// [`KeyValueProvider::for_database`](anvil_core::KeyValueProvider::for_database) open a
     /// `ConnectionManager` that is already `SELECT`ed into the requested database, which is
     /// required because a `ConnectionManager` multiplexes commands over one connection.
     pub fn connection_info(&self, db: u32) -> ConnectionInfo {
@@ -274,7 +272,7 @@ fn split_host_port(authority: &str) -> (&str, Option<u16>) {
 
 #[cfg(test)]
 mod tests {
-    use kestrel_core::{ConnectionProfile, Environment, InMemorySecretStore, SecretKey, TlsMode};
+    use anvil_core::{ConnectionProfile, Environment, InMemorySecretStore, SecretKey, TlsMode};
     use uuid::Uuid;
 
     use super::*;

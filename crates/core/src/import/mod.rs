@@ -1,7 +1,7 @@
 //! Importers for connection profiles exported from other database tools.
 //!
 //! The module is intentionally split into small, tool-specific submodules. Each importer maps
-//! foreign connection metadata into Kestrel's [`ConnectionProfile`] and returns plaintext secrets
+//! foreign connection metadata into Anvil's [`ConnectionProfile`] and returns plaintext secrets
 //! separately so the caller can persist them in the secret store.
 
 use std::fmt;
@@ -11,7 +11,7 @@ use crate::profile::ConnectionProfile;
 pub mod datagrip;
 pub mod dbeaver;
 
-/// A connection imported from another tool, ready to be stored as a Kestrel profile.
+/// A connection imported from another tool, ready to be stored as a Anvil profile.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ImportedConnection {
     /// The mapped profile. Its id already matches the `secret_key` of a credentials auth method.
@@ -54,7 +54,7 @@ pub struct SkippedConnection {
 pub struct ImportReport {
     /// Human-readable description of the imported source.
     pub source_label: String,
-    /// Connections that were mapped to Kestrel profiles.
+    /// Connections that were mapped to Anvil profiles.
     pub imported: Vec<ImportedConnection>,
     /// Connections that were intentionally skipped.
     pub skipped: Vec<SkippedConnection>,

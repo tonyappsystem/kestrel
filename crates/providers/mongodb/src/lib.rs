@@ -1,4 +1,4 @@
-//! MongoDB document database provider for Kestrel.
+//! MongoDB document database provider for Anvil.
 //!
 //! The crate is split into small modules:
 //!
@@ -8,7 +8,7 @@
 //! - [`catalog`] lists databases, collections, document count estimates and indexes.
 //! - [`query`] implements `find`, aggregation and document CRUD without ever dropping in-flight
 //!   driver futures (RUST-937).
-//! - [`error`] maps driver failures onto [`kestrel_core::CoreError`] while stripping embedded
+//! - [`error`] maps driver failures onto [`anvil_core::CoreError`] while stripping embedded
 //!   MongoDB URIs.
 
 pub mod catalog;
@@ -20,11 +20,11 @@ pub mod query;
 use std::future::Future;
 use std::sync::Arc;
 
-use async_trait::async_trait;
-use kestrel_core::{
+use anvil_core::{
     AuthMethod, ConnectionProfile, ConnectionProvider, CoreError, CoreResult, DocumentProvider,
     ProviderFactory, SecretStore, ServiceKind,
 };
+use async_trait::async_trait;
 use mongodb::Client;
 use mongodb::bson::doc;
 use uuid::Uuid;
@@ -157,7 +157,7 @@ impl ProviderFactory for MongoDbFactory {
 
 #[cfg(test)]
 mod tests {
-    use kestrel_core::{ConnectionProfile, Environment, InMemorySecretStore, SecretKey, TlsMode};
+    use anvil_core::{ConnectionProfile, Environment, InMemorySecretStore, SecretKey, TlsMode};
 
     use super::*;
 
@@ -203,7 +203,7 @@ mod tests {
         assert!(!factory.supports(&profile));
 
         let mut profile = make_profile();
-        profile.auth = AuthMethod::WindowsAuth;
+        profile.auth = AuthMethod::None;
         assert!(!factory.supports(&profile));
 
         let mut profile = make_profile();

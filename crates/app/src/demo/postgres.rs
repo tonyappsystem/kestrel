@@ -3,8 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use async_trait::async_trait;
-use kestrel_core::{
+use anvil_core::{
     AdminObject, AdminObjectKind, AdminObjectList, AuthMethod, CellValue, ColumnMeta,
     ConnectionProfile, ConnectionProvider, CoreError, CoreResult, DiagramColumn, DiagramRelation,
     DiagramSchema, DiagramScope, DiagramTable, Dialect, Environment, ExecutionPlan,
@@ -15,6 +14,7 @@ use kestrel_core::{
     TabularResult, TriggerInfo, ensure_explainable, ensure_writable, normalize_valid_until,
     parse_object_name, parse_postgres_plan, validate_role_change,
 };
+use async_trait::async_trait;
 use uuid::Uuid;
 
 /// Sample statement run by the visual verification mode.
@@ -1842,7 +1842,7 @@ impl ProviderFactory for DemoPostgresFactory {
 
 fn demo_credentials(profile_id: Uuid) -> AuthMethod {
     AuthMethod::Credentials {
-        username: "kestrel".to_string(),
+        username: "anvil".to_string(),
         secret_key: SecretKey::for_profile(profile_id),
     }
 }
@@ -1878,7 +1878,7 @@ pub fn profiles() -> Vec<ConnectionProfile> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use kestrel_core::{RoleSpec, SecretText};
+    use anvil_core::{RoleSpec, SecretText};
 
     use super::*;
 
@@ -1887,7 +1887,7 @@ mod tests {
         let factory = DemoPostgresFactory::default();
         let profile = profiles().remove(0);
         let provider = factory
-            .connect(&profile, Arc::new(kestrel_core::InMemorySecretStore::new()))
+            .connect(&profile, Arc::new(anvil_core::InMemorySecretStore::new()))
             .await
             .expect("demo connect");
         let sql = provider.clone().as_sql().expect("sql capability");
@@ -1913,7 +1913,7 @@ mod tests {
         let factory = DemoPostgresFactory::default();
         let profile = profiles().remove(0);
         let provider = factory
-            .connect(&profile, Arc::new(kestrel_core::InMemorySecretStore::new()))
+            .connect(&profile, Arc::new(anvil_core::InMemorySecretStore::new()))
             .await
             .expect("demo connect");
         let sql = provider.clone().as_sql().expect("sql capability");
@@ -1924,14 +1924,14 @@ mod tests {
             ))
             .await
             .expect_err("leading EXPLAIN must be rejected");
-        assert!(matches!(err, kestrel_core::CoreError::Query(_)));
+        assert!(matches!(err, anvil_core::CoreError::Query(_)));
     }
 
     async fn demo_sql_provider() -> Arc<dyn SqlProvider> {
         let factory = DemoPostgresFactory::default();
         let profile = profiles().remove(0);
         let provider = factory
-            .connect(&profile, Arc::new(kestrel_core::InMemorySecretStore::new()))
+            .connect(&profile, Arc::new(anvil_core::InMemorySecretStore::new()))
             .await
             .expect("demo connect");
         provider.clone().as_sql().expect("sql capability")
@@ -2348,7 +2348,7 @@ mod tests {
         let factory = DemoPostgresFactory::default();
         let profile = profiles().remove(0);
         let provider = factory
-            .connect(&profile, Arc::new(kestrel_core::InMemorySecretStore::new()))
+            .connect(&profile, Arc::new(anvil_core::InMemorySecretStore::new()))
             .await
             .expect("demo connect");
         let admin = provider.clone().as_sql_admin().expect("admin capability");
@@ -2422,7 +2422,7 @@ mod tests {
         let factory = DemoPostgresFactory::default();
         let profile = profiles().remove(0);
         let provider = factory
-            .connect(&profile, Arc::new(kestrel_core::InMemorySecretStore::new()))
+            .connect(&profile, Arc::new(anvil_core::InMemorySecretStore::new()))
             .await
             .expect("demo connect");
         let admin = provider.clone().as_sql_admin().expect("admin capability");
@@ -2580,7 +2580,7 @@ mod tests {
     async fn demo_admin_state_is_shared_across_sessions() {
         let factory = DemoPostgresFactory::default();
         let profile = profiles().remove(0);
-        let secrets: Arc<dyn SecretStore> = Arc::new(kestrel_core::InMemorySecretStore::new());
+        let secrets: Arc<dyn SecretStore> = Arc::new(anvil_core::InMemorySecretStore::new());
         let first = factory
             .connect(&profile, secrets.clone())
             .await
@@ -2637,7 +2637,7 @@ mod tests {
         let profile = profiles().remove(1);
         assert!(profile.read_only);
         let provider = factory
-            .connect(&profile, Arc::new(kestrel_core::InMemorySecretStore::new()))
+            .connect(&profile, Arc::new(anvil_core::InMemorySecretStore::new()))
             .await
             .expect("demo connect");
         let admin = provider.as_sql_admin().expect("admin capability");

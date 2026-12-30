@@ -10,6 +10,10 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use anvil_core::{
+    DetailKind, ExecutionPlan, ExplainMode, MissingIndex, NodeId, NodeKind, PlanDetail, PlanIo,
+    PlanNode, PlanWarning, Severity, WarningKind, pretty_raw,
+};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
@@ -18,10 +22,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use kestrel_core::{
-    DetailKind, ExecutionPlan, ExplainMode, MissingIndex, NodeId, NodeKind, PlanDetail, PlanIo,
-    PlanNode, PlanWarning, Severity, WarningKind, pretty_raw,
-};
 
 use crate::graph::paint::{paint_cubic_edge, paint_dot_grid};
 use crate::graph::viewport::{MAX_ZOOM, MIN_ZOOM, Viewport};
@@ -580,8 +580,8 @@ impl PlanView {
         }
         let text = pretty_raw(&self.plan);
         let language = match self.plan.raw_format {
-            kestrel_core::PlanFormat::Json => "json",
-            kestrel_core::PlanFormat::Xml => "html",
+            anvil_core::PlanFormat::Json => "json",
+            anvil_core::PlanFormat::Xml => "html",
         };
         let editor = cx.new(|cx| {
             let mut editor = EditorState::new(window, cx)
@@ -2492,12 +2492,12 @@ mod tests {
     use std::rc::Rc;
     use std::sync::Arc;
 
+    use anvil_core::{Dialect, ExecutionPlan, ExplainMode, MissingIndex, NodeId, PlanFormat};
     use gpui_kit::component::ActiveTheme as _;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{
         AppContext as _, Bounds, Entity, ScrollDelta, TestAppContext, VisualTestContext, point, px,
     };
-    use kestrel_core::{Dialect, ExecutionPlan, ExplainMode, MissingIndex, NodeId, PlanFormat};
 
     use super::{
         PlanMode, PlanView, format_cost, format_ms, format_rows, heat_color, initial_selection,
@@ -2544,7 +2544,7 @@ mod tests {
             }
           }
         ]"#;
-        let mut plan = kestrel_core::parse_postgres_plan(json).expect("sample plan parses");
+        let mut plan = anvil_core::parse_postgres_plan(json).expect("sample plan parses");
         plan.raw_plan = r#"[{"Plan":{"Node Type":"Hash Join"}}]"#.to_string();
         plan
     }
@@ -2829,7 +2829,7 @@ mod tests {
         vcx.run_until_parked();
         let clipboard = vcx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
         assert_eq!(clipboard.as_deref(), Some(raw.as_str()));
-        assert_ne!(raw, kestrel_core::pretty_raw(&plan));
+        assert_ne!(raw, anvil_core::pretty_raw(&plan));
         assert!(view.read_with(vcx, |view, _| view.plan.raw_plan == raw));
     }
 
@@ -2871,7 +2871,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn parse_error_plan_opens_raw_view_and_switches_back_to_tree(cx: &mut TestAppContext) {
-        let plan = kestrel_core::raw_only_plan(
+        let plan = anvil_core::raw_only_plan(
             "[{\"Plan\":{\"Node Type\":\"Seq Scan\"}}]".to_string(),
             PlanFormat::Json,
             Dialect::Postgres,

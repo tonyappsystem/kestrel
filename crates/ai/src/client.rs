@@ -4,13 +4,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_trait::async_trait;
-use kestrel_core::{CoreError, CoreResult, SecretKey, SecretStore, ToolCallingSupport};
-use kestrel_provider_http::reqwest::{
+use anvil_core::{CoreError, CoreResult, SecretKey, SecretStore, ToolCallingSupport};
+use anvil_provider_http::reqwest::{
     self, StatusCode,
     header::{AUTHORIZATION, CONTENT_TYPE},
 };
-use kestrel_provider_http::{CONNECT_TIMEOUT, USER_AGENT, map_reqwest_error, map_status_error};
+use anvil_provider_http::{CONNECT_TIMEOUT, USER_AGENT, map_reqwest_error, map_status_error};
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -25,7 +25,7 @@ const MAX_ERROR_BODY_CHARS: usize = 240;
 const LEGACY_TEMPERATURE: f64 = 0.2;
 
 /// Builds the shared AI HTTP client using only the re-exported `reqwest` from
-/// `kestrel-provider-http`, so the crate never links a second TLS stack.
+/// `anvil-provider-http`, so the crate never links a second TLS stack.
 pub(crate) fn build_ai_client() -> CoreResult<reqwest::Client> {
     reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)

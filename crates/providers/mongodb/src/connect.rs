@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kestrel_core::{
+use anvil_core::{
     AuthMethod, ConnectionProfile, CoreError, CoreResult, SecretStore, ServiceKind, TlsMode,
     mongo_uri,
 };
@@ -121,7 +121,7 @@ pub(crate) fn resolve_uri(
 
 /// Normalizes the `mongodb://` / `mongodb+srv://` scheme to lowercase.
 ///
-/// Kestrel accepts schemes case-insensitively, but the MongoDB driver expects lowercase.
+/// Anvil accepts schemes case-insensitively, but the MongoDB driver expects lowercase.
 fn lowercase_uri_scheme(uri: &str) -> String {
     let trimmed = uri.trim();
     let Some(position) = trimmed.find("://") else {
@@ -189,13 +189,13 @@ pub(crate) fn ping_database<'a>(
         .unwrap_or("admin")
 }
 
-/// Applies Kestrel's fixed driver options and the profile TLS mode to parsed options.
+/// Applies Anvil's fixed driver options and the profile TLS mode to parsed options.
 pub(crate) fn apply_client_options(
     options: &mut ClientOptions,
     uri: &str,
     tls_mode: TlsMode,
 ) -> CoreResult<()> {
-    options.app_name = Some("Kestrel".to_string());
+    options.app_name = Some("Anvil".to_string());
     options.connect_timeout = Some(CONNECT_TIMEOUT);
     options.server_selection_timeout = Some(SERVER_SELECTION_TIMEOUT);
     options.max_pool_size = Some(MAX_POOL_SIZE);
@@ -274,7 +274,7 @@ pub(crate) async fn connect(
 
 #[cfg(test)]
 mod tests {
-    use kestrel_core::{
+    use anvil_core::{
         ConnectionProfile, ConnectionProvider, Environment, InMemorySecretStore, SecretKey, TlsMode,
     };
     use uuid::Uuid;
@@ -448,7 +448,7 @@ mod tests {
             .unwrap();
         apply_client_options(&mut options, "mongodb://localhost:27017", TlsMode::Prefer).unwrap();
         assert_eq!(options.direct_connection, Some(true));
-        assert_eq!(options.app_name.as_deref(), Some("Kestrel"));
+        assert_eq!(options.app_name.as_deref(), Some("Anvil"));
         assert_eq!(options.connect_timeout, Some(CONNECT_TIMEOUT));
         assert_eq!(
             options.server_selection_timeout,

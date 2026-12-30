@@ -1,4 +1,4 @@
-//! OpenAI-compatible AI assistant for Kestrel.
+//! OpenAI-compatible AI assistant for Anvil.
 //!
 //! The client talks to any OpenAI-compatible `/chat/completions` API (OpenAI, Azure OpenAI, Ollama
 //! `/v1`, vLLM, LiteLLM or a corporate gateway). It never logs or persists the API key: the key is
@@ -10,18 +10,20 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use anvil_core::{
+    AgentEvent, AgentOutcome, AgentRequest, AiAssistant, AiConfig, AiProviderKind, CoreError,
+    CoreResult, Dialect, Environment, LogAnalysisRequest, LogAnalysisResponse,
+    SavedCopilotConversation, SqlAssistMode, SqlAssistRequest, SqlAssistResponse,
+    ToolCallingSupport,
+};
+use anvil_provider_http::reqwest;
 use async_trait::async_trait;
 use directories::ProjectDirs;
-use kestrel_core::{
-    AgentEvent, AgentOutcome, AgentRequest, AiAssistant, AiConfig, CoreError, CoreResult, Dialect,
-    Environment, LogAnalysisRequest, LogAnalysisResponse, SavedCopilotConversation, SqlAssistMode,
-    SqlAssistRequest, SqlAssistResponse, ToolCallingSupport,
-};
-use kestrel_provider_http::reqwest;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::client::{ChatMessage, ChatTransport, HttpChatClient, build_ai_client};
+use crate::client::{ChatMessage, ChatTransport, DeltaCallback, HttpChatClient, build_ai_client};
+use serde_json::Value;
 
 mod agent;
 mod client;
@@ -44,7 +46,7 @@ pub struct OpenAiAssistant {
     path: Option<PathBuf>,
     /// Cached configuration, protected by the same mutex that serializes writes.
     config: Mutex<AiConfig>,
-    secrets: Arc<dyn kestrel_core::SecretStore>,
+    secrets: Arc<dyn anvil_core::SecretStore>,
     client: reqwest::Client,
     history: Arc<CopilotHistoryStore>,
 }
@@ -54,8 +56,8 @@ impl OpenAiAssistant {
     ///
     /// A missing config directory or an unreadable/corrupt settings file falls back to defaults
     /// and logs a warning, matching the profile store's degraded-mode behaviour.
-    pub fn open_default(secrets: Arc<dyn kestrel_core::SecretStore>) -> Self {
-        let path = ProjectDirs::from("dev", "kestrel", "kestrel")
+    pub fn open_default(secrets: Arc<dyn anvil_core::SecretStore>) -> Self {
+        let path = ProjectDirs::from("dev", "anvil", "anvil")
             .map(|dirs| dirs.config_dir().join(AI_SETTINGS_FILE));
         if path.is_none() {
             tracing::warn!(
@@ -66,14 +68,11 @@ impl OpenAiAssistant {
     }
 
     /// Creates an assistant backed by an explicit settings file path.
-    pub fn with_path(
-        path: impl Into<PathBuf>,
-        secrets: Arc<dyn kestrel_core::SecretStore>,
-    ) -> Self {
+    pub fn with_path(path: impl Into<PathBuf>, secrets: Arc<dyn anvil_core::SecretStore>) -> Self {
         Self::new(Some(path.into()), secrets)
     }
 
-    fn new(path: Option<PathBuf>, secrets: Arc<dyn kestrel_core::SecretStore>) -> Self {
+    fn new(path: Option<PathBuf>, secrets: Arc<dyn anvil_core::SecretStore>) -> Self {
         let config = match path.as_deref() {
             Some(path) => match read_config_file(path) {
                 Ok(config) => config,
@@ -156,7 +155,7 @@ impl OpenAiAssistant {
         )
     }
 
-    fn configured_transport(&self, cancel: &CancellationToken) -> CoreResult<HttpChatClient> {
+    fn configured_http_transport(&self, cancel: &CancellationToken) -> CoreResult<HttpChatClient> {
         if cancel.is_cancelled() {
             return Err(CoreError::Cancelled);
         }
@@ -164,6 +163,11 @@ impl OpenAiAssistant {
         if !config.enabled {
             return Err(CoreError::Provider(
                 "AI assistant is disabled. Enable it in AI settings.".to_string(),
+            ));
+        }
+        if config.provider != AiProviderKind::OpenAiCompatible {
+            return Err(CoreError::Provider(
+                "HTTP transport is only available for OpenAI-compatible provider.".to_string(),
             ));
         }
         let endpoint_url = config.endpoint_url.trim();
@@ -181,12 +185,33 @@ impl OpenAiAssistant {
         messages: &[ChatMessage],
         cancel: CancellationToken,
     ) -> CoreResult<String> {
-        let transport = self.configured_transport(&cancel)?;
-        let values = messages
-            .iter()
-            .map(ChatMessage::to_value)
-            .collect::<Vec<_>>();
-        transport.complete_text(values, cancel).await
+        if cancel.is_cancelled() {
+            return Err(CoreError::Cancelled);
+        }
+        let config = self.config();
+        if !config.enabled {
+            return Err(CoreError::Provider(
+                "AI assistant is disabled. Enable it in AI settings.".to_string(),
+            ));
+        }
+        match config.provider {
+            AiProviderKind::OpenAiCompatible => {
+                let transport = self.configured_http_transport(&cancel)?;
+                let values = messages
+                    .iter()
+                    .map(ChatMessage::to_value)
+                    .collect::<Vec<_>>();
+                transport.complete_text(values, cancel).await
+            }
+            AiProviderKind::Codex | AiProviderKind::Claude | AiProviderKind::Gemini => {
+                if effective_command(&config).is_empty() {
+                    return Err(CoreError::Provider(
+                        "AI CLI command must be configured.".to_string(),
+                    ));
+                }
+                run_cli_completion(&config, messages, cancel).await
+            }
+        }
     }
 }
 
@@ -194,7 +219,17 @@ impl OpenAiAssistant {
 impl AiAssistant for OpenAiAssistant {
     fn is_configured(&self) -> bool {
         let config = self.config();
-        config.enabled && !config.endpoint_url.trim().is_empty() && !config.model.trim().is_empty()
+        if !config.enabled {
+            return false;
+        }
+        match config.provider {
+            AiProviderKind::OpenAiCompatible => {
+                !config.endpoint_url.trim().is_empty() && !config.model.trim().is_empty()
+            }
+            AiProviderKind::Codex | AiProviderKind::Claude | AiProviderKind::Gemini => {
+                !effective_command(&config).is_empty()
+            }
+        }
     }
 
     fn config(&self) -> AiConfig {
@@ -203,8 +238,10 @@ impl AiAssistant for OpenAiAssistant {
 
     async fn update_config(&self, config: AiConfig, new_api_key: Option<String>) -> CoreResult<()> {
         let mut normalized = AiConfig {
+            provider: config.provider,
             endpoint_url: config.endpoint_url.trim().trim_end_matches('/').to_string(),
             model: config.model.trim().to_string(),
+            command: config.command.trim().to_string(),
             enabled: config.enabled,
             tool_calling: config.tool_calling,
             never_send_row_values: config.never_send_row_values,
@@ -213,13 +250,17 @@ impl AiAssistant for OpenAiAssistant {
         validate_config(&normalized)?;
 
         let mut current = self.lock_config();
-        if current.endpoint_url != normalized.endpoint_url || current.model != normalized.model {
+        if current.provider != normalized.provider
+            || current.endpoint_url != normalized.endpoint_url
+            || current.model != normalized.model
+            || current.command != normalized.command
+        {
             normalized.tool_calling = ToolCallingSupport::Unknown;
         }
         if let Some(new_key) = new_api_key {
             let key = new_key.trim();
             if !key.is_empty() {
-                self.secrets.set(&kestrel_core::SecretKey::for_ai(), key)?;
+                self.secrets.set(&anvil_core::SecretKey::for_ai(), key)?;
             }
         }
         self.write_config_file(&normalized)?;
@@ -254,8 +295,29 @@ impl AiAssistant for OpenAiAssistant {
     }
 
     async fn test_tool_calling(&self, cancel: CancellationToken) -> CoreResult<ToolCallingSupport> {
-        let transport = self.configured_transport(&cancel)?;
-        let support = transport.probe_tool_calling(cancel).await?;
+        if cancel.is_cancelled() {
+            return Err(CoreError::Cancelled);
+        }
+        let config = self.config();
+        if !config.enabled {
+            return Err(CoreError::Provider(
+                "AI assistant is disabled. Enable it in AI settings.".to_string(),
+            ));
+        }
+        let support = match config.provider {
+            AiProviderKind::OpenAiCompatible => {
+                let transport = self.configured_http_transport(&cancel)?;
+                transport.probe_tool_calling(cancel).await?
+            }
+            AiProviderKind::Codex | AiProviderKind::Claude | AiProviderKind::Gemini => {
+                if effective_command(&config).is_empty() {
+                    return Err(CoreError::Provider(
+                        "AI CLI command must be configured.".to_string(),
+                    ));
+                }
+                ToolCallingSupport::Unsupported
+            }
+        };
         let mut config = self.lock_config();
         if config.tool_calling != support {
             config.tool_calling = support;
@@ -276,9 +338,20 @@ impl AiAssistant for OpenAiAssistant {
         cancel: CancellationToken,
     ) -> CoreResult<AgentOutcome> {
         let config = self.config();
-        let transport = self.configured_transport(&cancel)?;
-        let transport: Arc<dyn ChatTransport> = Arc::new(transport);
-        agent::run_agent(transport, request, config.tool_calling, events, cancel).await
+        let (transport, tool_calling): (Arc<dyn ChatTransport>, ToolCallingSupport) =
+            match config.provider {
+                AiProviderKind::OpenAiCompatible => {
+                    let transport = self.configured_http_transport(&cancel)?;
+                    (Arc::new(transport), config.tool_calling)
+                }
+                AiProviderKind::Codex | AiProviderKind::Claude | AiProviderKind::Gemini => (
+                    Arc::new(CliChatTransport {
+                        config: config.clone(),
+                    }),
+                    ToolCallingSupport::Unsupported,
+                ),
+            };
+        agent::run_agent(transport, request, tool_calling, events, cancel).await
     }
 
     fn load_history(&self) -> Vec<SavedCopilotConversation> {
@@ -320,22 +393,179 @@ where
         .map_err(|err| CoreError::Internal(format!("Copilot history task failed: {err}")))?
 }
 
+fn effective_command(config: &AiConfig) -> String {
+    let command = config.command.trim();
+    if command.is_empty() {
+        config.provider.default_command().to_string()
+    } else {
+        command.to_string()
+    }
+}
+
 fn validate_config(config: &AiConfig) -> CoreResult<()> {
-    if config.endpoint_url.is_empty() {
-        return Err(CoreError::Provider(
-            "endpoint URL must not be empty".to_string(),
-        ));
-    }
-    if !(config.endpoint_url.starts_with("http://") || config.endpoint_url.starts_with("https://"))
-    {
-        return Err(CoreError::Provider(
-            "endpoint URL must start with http:// or https://".to_string(),
-        ));
-    }
-    if config.model.is_empty() {
-        return Err(CoreError::Provider("model must not be empty".to_string()));
+    match config.provider {
+        AiProviderKind::OpenAiCompatible => {
+            if config.endpoint_url.is_empty() {
+                return Err(CoreError::Provider(
+                    "endpoint URL must not be empty".to_string(),
+                ));
+            }
+            if !(config.endpoint_url.starts_with("http://")
+                || config.endpoint_url.starts_with("https://"))
+            {
+                return Err(CoreError::Provider(
+                    "endpoint URL must start with http:// or https://".to_string(),
+                ));
+            }
+            if config.model.is_empty() {
+                return Err(CoreError::Provider("model must not be empty".to_string()));
+            }
+        }
+        AiProviderKind::Codex | AiProviderKind::Claude | AiProviderKind::Gemini => {
+            if effective_command(config).is_empty() {
+                return Err(CoreError::Provider(
+                    "CLI command must not be empty".to_string(),
+                ));
+            }
+        }
     }
     Ok(())
+}
+
+fn cli_prompt(messages: &[ChatMessage]) -> String {
+    messages
+        .iter()
+        .map(|m| format!("[{}]\n{}", m.role.to_uppercase(), m.content.trim()))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn cli_program_and_args(config: &AiConfig, prompt: &str) -> (String, Vec<String>) {
+    let command = effective_command(config);
+    let model = config.model.trim();
+    let mut args: Vec<String> = Vec::new();
+    match config.provider {
+        AiProviderKind::OpenAiCompatible => {}
+        AiProviderKind::Codex => {
+            args.push("exec".to_string());
+            args.push("--skip-git-repo-check".to_string());
+            if !model.is_empty() {
+                args.push("--model".to_string());
+                args.push(model.to_string());
+            }
+            args.push(prompt.to_string());
+        }
+        AiProviderKind::Claude => {
+            args.push("-p".to_string());
+            args.push(prompt.to_string());
+            args.push("--output-format".to_string());
+            args.push("text".to_string());
+            if !model.is_empty() {
+                args.push("--model".to_string());
+                args.push(model.to_string());
+            }
+        }
+        AiProviderKind::Gemini => {
+            if !model.is_empty() {
+                args.push("--model".to_string());
+                args.push(model.to_string());
+            }
+            args.push("-p".to_string());
+            args.push(prompt.to_string());
+        }
+    }
+    (command, args)
+}
+
+async fn run_cli_completion(
+    config: &AiConfig,
+    messages: &[ChatMessage],
+    cancel: CancellationToken,
+) -> CoreResult<String> {
+    if cancel.is_cancelled() {
+        return Err(CoreError::Cancelled);
+    }
+    let prompt = cli_prompt(messages);
+    let (program, args) = cli_program_and_args(config, &prompt);
+    let mut cmd = tokio::process::Command::new(&program);
+    cmd.args(&args);
+    cmd.stdin(std::process::Stdio::null());
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+    cmd.kill_on_drop(true);
+    let child = cmd.spawn().map_err(|err| {
+        CoreError::Provider(format!("Failed to launch AI CLI '{program}': {err}"))
+    })?;
+    let output = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err(CoreError::Cancelled),
+        result = child.wait_with_output() => result.map_err(|err| CoreError::Provider(format!("AI CLI '{program}' failed: {err}"))),
+    }?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let detail = if !stderr.is_empty() { stderr } else { stdout };
+        return Err(CoreError::Provider(format!(
+            "AI CLI '{program}' exited with {}{}",
+            output.status,
+            if detail.is_empty() {
+                String::new()
+            } else {
+                format!(": {detail}")
+            }
+        )));
+    }
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if text.is_empty() {
+        return Err(CoreError::Provider(format!(
+            "AI CLI '{program}' returned empty output"
+        )));
+    }
+    Ok(text)
+}
+
+#[derive(Clone)]
+struct CliChatTransport {
+    config: AiConfig,
+}
+
+#[async_trait]
+impl ChatTransport for CliChatTransport {
+    async fn complete_text(
+        &self,
+        messages: Vec<Value>,
+        cancel: CancellationToken,
+    ) -> CoreResult<String> {
+        let msgs = messages
+            .into_iter()
+            .map(|v| ChatMessage {
+                role: v
+                    .get("role")
+                    .and_then(Value::as_str)
+                    .unwrap_or("user")
+                    .to_string(),
+                content: v
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            })
+            .collect::<Vec<_>>();
+        run_cli_completion(&self.config, &msgs, cancel).await
+    }
+
+    async fn complete_chat(
+        &self,
+        _messages: Vec<Value>,
+        _tools: Vec<Value>,
+        _tool_choice: Option<Value>,
+        _on_delta: Option<DeltaCallback>,
+        _cancel: CancellationToken,
+    ) -> CoreResult<crate::client::ChatResponse> {
+        Err(CoreError::Unsupported(
+            "tool calling is not supported by CLI AI providers",
+        ))
+    }
 }
 
 fn read_config_file(path: &Path) -> CoreResult<AiConfig> {
@@ -361,7 +591,7 @@ fn dialect_label(dialect: Dialect) -> &'static str {
 fn sql_assist_messages(request: &SqlAssistRequest) -> Vec<ChatMessage> {
     let dialect = dialect_label(request.dialect);
     let system = format!(
-        "You are Kestrel's SQL assistant. Produce safe, idiomatic {dialect} SQL. \
+        "You are Anvil's SQL assistant. Produce safe, idiomatic {dialect} SQL. \
          When generating or fixing SQL, return the complete statement in a single fenced \
          ```sql code block followed by a short explanation. When explaining SQL, respond with a \
          concise explanation and do not generate a new query. Never invent tables that are not \
@@ -433,12 +663,11 @@ fn sql_assist_messages(request: &SqlAssistRequest) -> Vec<ChatMessage> {
 }
 
 fn log_analysis_messages(request: &LogAnalysisRequest) -> Vec<ChatMessage> {
-    let system =
-        "You are Kestrel's site reliability log analysis assistant. Perform a concise root \
+    let system = "You are Anvil's site reliability log analysis assistant. Perform a concise root \
         cause analysis of the provided log lines. Respond ONLY with a valid JSON object of the \
         form {\"summary\": \"...\", \"root_cause\": \"...\", \"suggested_actions\": [\"...\"]}. \
         Do not include Markdown fences or any prose outside the JSON object."
-            .to_string();
+        .to_string();
     let lines = if request.lines.is_empty() {
         "(no log lines provided)".to_string()
     } else {
@@ -612,7 +841,7 @@ fn extract_json_object(text: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::{
+    use anvil_core::{
         AI_API_KEY_SECRET, ChatRole, Environment, InMemorySecretStore, SavedCopilotTurn, SecretKey,
         SecretStore,
     };
@@ -859,8 +1088,10 @@ mod tests {
         let assistant = OpenAiAssistant::with_path(&path, secrets);
 
         let base = AiConfig {
+            provider: anvil_core::AiProviderKind::OpenAiCompatible,
             endpoint_url: "https://api.openai.com/v1".to_string(),
             model: "gpt-4o-mini".to_string(),
+            command: String::new(),
             enabled: true,
             tool_calling: ToolCallingSupport::Native,
             never_send_row_values: true,

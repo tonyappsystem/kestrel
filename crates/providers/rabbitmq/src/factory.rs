@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use async_trait::async_trait;
-use kestrel_core::{
+use anvil_core::{
     AuthMethod, ConnectionProfile, ConnectionProvider, CoreResult, ProviderFactory, SecretStore,
     ServiceKind,
 };
-use kestrel_provider_http::HttpTarget;
+use anvil_provider_http::HttpTarget;
+use async_trait::async_trait;
 
 use crate::provider::RabbitMqProvider;
 

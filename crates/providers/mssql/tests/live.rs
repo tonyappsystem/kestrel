@@ -4,25 +4,25 @@
 //! connection string:
 //!
 //! ```text
-//! KESTREL_MSSQL_URL='server=tcp:localhost,1433;user=sa;password=...;TrustServerCertificate=true' \
-//!   cargo test -p kestrel-provider-mssql --test live -- --ignored
+//! ANVIL_MSSQL_URL='server=tcp:localhost,1433;user=sa;password=...;TrustServerCertificate=true' \
+//!   cargo test -p anvil-provider-mssql --test live -- --ignored
 //! ```
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use kestrel_core::{
+use anvil_core::{
     CellEdit, CellValue, ConnectionProvider, CoreError, DiagramScope, EditBatch, EditTarget,
     EditValue, Editability, ExplainMode, ExplainRequest, QueryRequest, RowEdit, SqlProvider,
     TableId, TableRef, TabularResult,
 };
-use kestrel_provider_mssql::MssqlProvider;
+use anvil_provider_mssql::MssqlProvider;
 
 fn base_config() -> Option<tiberius::Config> {
-    let url = std::env::var("KESTREL_MSSQL_URL").ok()?;
+    let url = std::env::var("ANVIL_MSSQL_URL").ok()?;
     Some(
         tiberius::Config::from_ado_string(&url)
-            .expect("KESTREL_MSSQL_URL must be a valid ADO.NET connection string"),
+            .expect("ANVIL_MSSQL_URL must be a valid ADO.NET connection string"),
     )
 }
 
@@ -31,7 +31,7 @@ async fn connect(read_only: bool) -> Option<MssqlProvider> {
     Some(
         MssqlProvider::connect_with_config(config, read_only)
             .await
-            .expect("failed to connect to KESTREL_MSSQL_URL"),
+            .expect("failed to connect to ANVIL_MSSQL_URL"),
     )
 }
 
@@ -43,10 +43,10 @@ fn text(cell: &CellValue) -> &str {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_MSSQL_URL"]
+#[ignore = "requires ANVIL_MSSQL_URL"]
 async fn connects_and_runs_a_query() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_MSSQL_URL is not set");
+        eprintln!("skipping: ANVIL_MSSQL_URL is not set");
         return;
     };
 
@@ -65,10 +65,10 @@ async fn connects_and_runs_a_query() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_MSSQL_URL"]
+#[ignore = "requires ANVIL_MSSQL_URL"]
 async fn lists_catalogs() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_MSSQL_URL is not set");
+        eprintln!("skipping: ANVIL_MSSQL_URL is not set");
         return;
     };
 
@@ -106,10 +106,10 @@ async fn lists_catalogs() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_MSSQL_URL"]
+#[ignore = "requires ANVIL_MSSQL_URL"]
 async fn applies_max_rows_and_blocks_writes_in_read_only_mode() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_MSSQL_URL is not set");
+        eprintln!("skipping: ANVIL_MSSQL_URL is not set");
         return;
     };
 
@@ -193,13 +193,13 @@ async fn drop_object_inspection_schema(provider: &MssqlProvider, schema: &str) {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_MSSQL_URL"]
+#[ignore = "requires ANVIL_MSSQL_URL"]
 async fn describes_objects_with_composite_keys_indexes_and_defaults() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_MSSQL_URL is not set");
+        eprintln!("skipping: ANVIL_MSSQL_URL is not set");
         return;
     };
-    let schema = format!("kestrel_obj_{}", unique_suffix());
+    let schema = format!("anvil_obj_{}", unique_suffix());
     create_object_inspection_schema(&provider, &schema).await;
 
     let parents = provider
@@ -287,13 +287,13 @@ async fn describes_objects_with_composite_keys_indexes_and_defaults() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_MSSQL_URL"]
+#[ignore = "requires ANVIL_MSSQL_URL"]
 async fn loads_diagrams_for_schema_and_table_scopes() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_MSSQL_URL is not set");
+        eprintln!("skipping: ANVIL_MSSQL_URL is not set");
         return;
     };
-    let schema = format!("kestrel_diag_{}", unique_suffix());
+    let schema = format!("anvil_diag_{}", unique_suffix());
     create_object_inspection_schema(&provider, &schema).await;
 
     let diagram = provider
@@ -360,14 +360,14 @@ fn editable_target(result: &TabularResult) -> Arc<EditTarget> {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_MSSQL_URL"]
+#[ignore = "requires ANVIL_MSSQL_URL"]
 async fn inline_edit_happy_path_and_alias_swap() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_MSSQL_URL is not set");
+        eprintln!("skipping: ANVIL_MSSQL_URL is not set");
         return;
     };
 
-    let table = format!("kestrel_edit_{}", unique_suffix());
+    let table = format!("anvil_edit_{}", unique_suffix());
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE dbo.{table} (id int PRIMARY KEY, name nvarchar(100) NOT NULL, \
@@ -491,17 +491,17 @@ async fn inline_edit_happy_path_and_alias_swap() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_MSSQL_URL"]
+#[ignore = "requires ANVIL_MSSQL_URL"]
 async fn inline_edit_rejects_views_and_handles_triggers() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_MSSQL_URL is not set");
+        eprintln!("skipping: ANVIL_MSSQL_URL is not set");
         return;
     };
 
     let suffix = unique_suffix();
-    let table = format!("kestrel_edit_{suffix}");
-    let view = format!("kestrel_edit_view_{suffix}");
-    let trigger = format!("kestrel_edit_trg_{suffix}");
+    let table = format!("anvil_edit_{suffix}");
+    let view = format!("anvil_edit_view_{suffix}");
+    let trigger = format!("anvil_edit_trg_{suffix}");
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE dbo.{table} (id int PRIMARY KEY, name nvarchar(100) NOT NULL)"
@@ -610,14 +610,14 @@ async fn inline_edit_rejects_views_and_handles_triggers() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_MSSQL_URL"]
+#[ignore = "requires ANVIL_MSSQL_URL"]
 async fn inline_edit_conflict_rolls_back_batch() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_MSSQL_URL is not set");
+        eprintln!("skipping: ANVIL_MSSQL_URL is not set");
         return;
     };
 
-    let table = format!("kestrel_edit_{}", unique_suffix());
+    let table = format!("anvil_edit_{}", unique_suffix());
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE dbo.{table} (id int PRIMARY KEY, name nvarchar(100) NOT NULL)"
@@ -684,14 +684,14 @@ async fn inline_edit_conflict_rolls_back_batch() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_MSSQL_URL"]
+#[ignore = "requires ANVIL_MSSQL_URL"]
 async fn explain_dml_rolls_back_and_keeps_connection_clean() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_MSSQL_URL is not set");
+        eprintln!("skipping: ANVIL_MSSQL_URL is not set");
         return;
     };
 
-    let table = format!("kestrel_explain_{}", unique_suffix());
+    let table = format!("anvil_explain_{}", unique_suffix());
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE dbo.{table} (id int PRIMARY KEY, name nvarchar(100) NOT NULL)"
@@ -751,14 +751,14 @@ async fn explain_dml_rolls_back_and_keeps_connection_clean() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_MSSQL_URL"]
+#[ignore = "requires ANVIL_MSSQL_URL"]
 async fn explain_multi_statement_script_leaves_table_intact() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_MSSQL_URL is not set");
+        eprintln!("skipping: ANVIL_MSSQL_URL is not set");
         return;
     };
 
-    let table = format!("kestrel_explain_drop_{}", unique_suffix());
+    let table = format!("anvil_explain_drop_{}", unique_suffix());
     provider
         .execute(QueryRequest::new(format!(
             "CREATE TABLE dbo.{table} (id int PRIMARY KEY)"
@@ -791,10 +791,10 @@ async fn explain_multi_statement_script_leaves_table_intact() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_MSSQL_URL"]
+#[ignore = "requires ANVIL_MSSQL_URL"]
 async fn sessions_isolate_set_temp_tables_and_open_transactions() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_MSSQL_URL is not set");
+        eprintln!("skipping: ANVIL_MSSQL_URL is not set");
         return;
     };
     let provider = Arc::new(provider);
@@ -828,19 +828,19 @@ async fn sessions_isolate_set_temp_tables_and_open_transactions() {
 
     session_a
         .execute(QueryRequest::new(
-            "CREATE TABLE #kestrel_session_only (id int)",
+            "CREATE TABLE #anvil_session_only (id int)",
         ))
         .await
         .expect("create temp table on session a");
     session_a
         .execute(QueryRequest::new(
-            "INSERT INTO #kestrel_session_only VALUES (1)",
+            "INSERT INTO #anvil_session_only VALUES (1)",
         ))
         .await
         .expect("insert into temp table on session a");
     let b_oid = session_b
         .execute(QueryRequest::new(
-            "SELECT OBJECT_ID('tempdb..#kestrel_session_only') AS oid",
+            "SELECT OBJECT_ID('tempdb..#anvil_session_only') AS oid",
         ))
         .await
         .expect("look up temp table on session b");
@@ -852,13 +852,13 @@ async fn sessions_isolate_set_temp_tables_and_open_transactions() {
 
     session_b
         .execute(QueryRequest::new(
-            "CREATE TABLE #kestrel_session_only (id int)",
+            "CREATE TABLE #anvil_session_only (id int)",
         ))
         .await
         .expect("create same-named temp table on session b");
     session_b
         .execute(QueryRequest::new(
-            "INSERT INTO #kestrel_session_only VALUES (99)",
+            "INSERT INTO #anvil_session_only VALUES (99)",
         ))
         .await
         .expect("insert into temp table on session b");
@@ -869,7 +869,7 @@ async fn sessions_isolate_set_temp_tables_and_open_transactions() {
         .expect("begin transaction on session a");
     session_a
         .execute(QueryRequest::new(
-            "INSERT INTO #kestrel_session_only VALUES (2)",
+            "INSERT INTO #anvil_session_only VALUES (2)",
         ))
         .await
         .expect("insert inside session a transaction");
@@ -887,13 +887,13 @@ async fn sessions_isolate_set_temp_tables_and_open_transactions() {
 
     let a_count = session_a
         .execute(QueryRequest::new(
-            "SELECT COUNT(*) AS n FROM #kestrel_session_only",
+            "SELECT COUNT(*) AS n FROM #anvil_session_only",
         ))
         .await
         .expect("count on session a");
     let b_count = session_b
         .execute(QueryRequest::new(
-            "SELECT COUNT(*) AS n FROM #kestrel_session_only",
+            "SELECT COUNT(*) AS n FROM #anvil_session_only",
         ))
         .await
         .expect("count on session b");
@@ -906,17 +906,17 @@ async fn sessions_isolate_set_temp_tables_and_open_transactions() {
         .expect("rollback transaction on session a");
     let a_after = session_a
         .execute(QueryRequest::new(
-            "SELECT COUNT(*) AS n FROM #kestrel_session_only",
+            "SELECT COUNT(*) AS n FROM #anvil_session_only",
         ))
         .await
         .expect("count after rollback on session a");
     assert_eq!(a_after.rows[0][0], CellValue::Int(1));
 
     let _ = session_a
-        .execute(QueryRequest::new("DROP TABLE #kestrel_session_only"))
+        .execute(QueryRequest::new("DROP TABLE #anvil_session_only"))
         .await;
     let _ = session_b
-        .execute(QueryRequest::new("DROP TABLE #kestrel_session_only"))
+        .execute(QueryRequest::new("DROP TABLE #anvil_session_only"))
         .await;
     drop(session_a);
     drop(session_b);
@@ -924,10 +924,10 @@ async fn sessions_isolate_set_temp_tables_and_open_transactions() {
 }
 
 #[tokio::test]
-#[ignore = "requires KESTREL_MSSQL_URL"]
+#[ignore = "requires ANVIL_MSSQL_URL"]
 async fn disconnect_closes_all_sessions() {
     let Some(provider) = connect(false).await else {
-        eprintln!("skipping: KESTREL_MSSQL_URL is not set");
+        eprintln!("skipping: ANVIL_MSSQL_URL is not set");
         return;
     };
     let provider = Arc::new(provider);

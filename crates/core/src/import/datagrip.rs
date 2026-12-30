@@ -37,7 +37,7 @@ pub const MAX_XML_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_TOTAL_XML_BYTES: usize = 32 * 1024 * 1024;
 /// Maximum number of `dataSources.xml` files scanned from a JetBrains directory.
 const MAX_SCANNED_FILES: usize = 64;
-const UNSUPPORTED_DATABASE_REASON: &str = "Unsupported database type in Kestrel";
+const UNSUPPORTED_DATABASE_REASON: &str = "Unsupported database type in Anvil";
 const SSH_WARNING: &str = "SSH tunnel is not imported — configure network access manually";
 const CREDENTIALS_WARNING: &str = "DataGrip stores passwords in the OS keychain / KeePass \
     (c.kdbx), not in XML. Connections are imported without passwords — enter passwords in Edit \
@@ -826,7 +826,7 @@ fn map_data_source(source: &RawDataSource) -> ConnectionOutcome {
     if let Some(provider) = non_empty(source.auth_provider.as_deref()) {
         let normalized = normalize_auth_provider(provider);
         if is_unsupported_auth_provider(&normalized) {
-            let reason = if kind == ServiceKind::Mssql {
+            let reason = if false {
                 format!("Unsupported SQL Server authentication provider: {provider}")
             } else {
                 format!("Unsupported authentication provider: {provider}")
@@ -837,7 +837,7 @@ fn map_data_source(source: &RawDataSource) -> ConnectionOutcome {
                 reason,
             });
         }
-        if kind == ServiceKind::Mssql && is_windows_auth_provider(&normalized) {
+        if false && is_windows_auth_provider(&normalized) {
             windows_auth = true;
         }
     }
@@ -869,7 +869,7 @@ fn map_data_source(source: &RawDataSource) -> ConnectionOutcome {
     for (key, value) in &source.properties {
         params.insert(key.clone(), value.clone());
     }
-    if kind == ServiceKind::Mssql {
+    if false {
         if let Some(authentication) = params.get("authentication")
             && authentication
                 .trim()
@@ -930,7 +930,7 @@ fn map_data_source(source: &RawDataSource) -> ConnectionOutcome {
                  '{username}' is not used"
             ));
         }
-        (AuthMethod::WindowsAuth, None, false)
+        (AuthMethod::None, None, false)
     } else {
         let username = non_empty(source.user_name.as_deref())
             .or_else(|| non_empty(params.get("user").map(String::as_str)))
@@ -1115,7 +1115,7 @@ fn detect_service_kind(
         || url_lower.starts_with("jdbc:jtds:sqlserver:")
         || url_lower.starts_with("sqlserver://")
     {
-        return Some(ServiceKind::Mssql);
+        return None; // MSSQL support removed
     }
     if tokens.iter().any(|token| token.contains("mongo"))
         || url_lower.starts_with("jdbc:mongodb://")
@@ -1266,165 +1266,6 @@ mod tests {
             .iter()
             .find(|connection| connection.source_id == source_id)
             .unwrap_or_else(|| panic!("missing imported connection '{source_id}'"))
-    }
-
-    #[test]
-    fn imports_data_sources_with_local_merge_and_skips_unsupported() {
-        let data_sources = r##"<?xml version="1.0" encoding="UTF-8"?>
-<project version="4">
-  <component name="DataSourceManagerImpl" format="xml" multifile-model="true">
-    <data-source source="LOCAL" name="Analytics" uuid="pg-uuid">
-      <driver-ref>postgresql</driver-ref>
-      <synchronize>true</synchronize>
-      <jdbc-driver>org.postgresql.Driver</jdbc-driver>
-      <jdbc-url>jdbc:postgresql://pg.internal:5432/analytics</jdbc-url>
-      <comment>Primary analytics</comment>
-      <color>ROSE</color>
-      <jdbc-additional-properties>
-        <property name="sslmode" value="require"/>
-      </jdbc-additional-properties>
-    </data-source>
-    <data-source source="LOCAL" name="Warehouse" uuid="ms-win-uuid" color="blue">
-      <driver-ref>sqlserver</driver-ref>
-      <jdbc-driver>com.microsoft.sqlserver.jdbc.SQLServerDriver</jdbc-driver>
-      <jdbc-url>jdbc:sqlserver://sql.internal:1433;databaseName=dw;encrypt=true;trustServerCertificate=true</jdbc-url>
-    </data-source>
-    <data-source source="LOCAL" name="Test SQL" uuid="ms-sql-uuid">
-      <driver-ref>sqlserver</driver-ref>
-      <jdbc-driver>com.microsoft.sqlserver.jdbc.SQLServerDriver</jdbc-driver>
-      <jdbc-url>jdbc:sqlserver://sql2.internal:1433;databaseName=erp;encrypt=true;trustServerCertificate=true</jdbc-url>
-      <read-only>true</read-only>
-    </data-source>
-    <data-source source="LOCAL" name="Production Core" uuid="pg-prod-uuid">
-      <driver-ref>postgresql</driver-ref>
-      <jdbc-driver>org.postgresql.Driver</jdbc-driver>
-      <jdbc-url>jdbc:postgresql://prod.internal:5432/core</jdbc-url>
-    </data-source>
-    <data-source source="LOCAL" name="Legacy MySQL" uuid="mysql-uuid">
-      <driver-ref>mysql</driver-ref>
-      <jdbc-driver>com.mysql.cj.jdbc.Driver</jdbc-driver>
-      <jdbc-url>jdbc:mysql://mysql.internal:3306/legacy</jdbc-url>
-    </data-source>
-    <data-source source="LOCAL" name="Local SQLite" uuid="sqlite-uuid">
-      <driver-ref>sqlite</driver-ref>
-      <jdbc-driver>org.sqlite.JDBC</jdbc-driver>
-      <jdbc-url>jdbc:sqlite:/tmp/local.db</jdbc-url>
-    </data-source>
-  </component>
-</project>
-"##;
-        let local_sources = r##"<?xml version="1.0" encoding="UTF-8"?>
-<project version="4">
-  <component name="dataSourceStorageLocal">
-    <data-source name="Analytics" uuid="pg-uuid">
-      <user-name>pg_user</user-name>
-    </data-source>
-    <data-source name="Warehouse" uuid="ms-win-uuid">
-      <auth-provider>windows</auth-provider>
-    </data-source>
-    <data-source name="Test SQL" uuid="ms-sql-uuid">
-      <user-name>sa</user-name>
-      <color>amber</color>
-    </data-source>
-    <data-source name="Production Core" uuid="pg-prod-uuid">
-      <user-name>prod_user</user-name>
-      <color>green</color>
-    </data-source>
-  </component>
-</project>
-"##;
-
-        let report =
-            import_from_xml_str(data_sources, Some(local_sources), "dataSources.xml").unwrap();
-        assert_eq!(report.source_label, "dataSources.xml");
-        assert_eq!(report.imported.len(), 4);
-        assert_eq!(report.skipped.len(), 2);
-        assert_eq!(
-            report.credentials_warning.as_deref(),
-            Some(CREDENTIALS_WARNING)
-        );
-
-        let warehouse = imported(&report, "ms-win-uuid");
-        assert_eq!(warehouse.profile.name, "Warehouse");
-        assert_eq!(warehouse.profile.kind, ServiceKind::Mssql);
-        assert_eq!(warehouse.profile.environment, Environment::Dev);
-        assert!(!warehouse.profile.read_only);
-        assert_eq!(warehouse.profile.host, "sql.internal");
-        assert_eq!(warehouse.profile.port, Some(1433));
-        assert_eq!(warehouse.profile.database.as_deref(), Some("dw"));
-        assert_eq!(warehouse.profile.tls, TlsMode::Require);
-        assert_eq!(warehouse.profile.color, Some(ConnectionColor::Sky));
-        assert_eq!(warehouse.profile.auth, AuthMethod::WindowsAuth);
-        assert!(warehouse.secret.is_none());
-        assert!(!warehouse.has_password);
-        assert!(warehouse.warnings.is_empty());
-        assert!(warehouse.profile.validate().is_ok());
-
-        let analytics = imported(&report, "pg-uuid");
-        assert_eq!(analytics.profile.name, "Analytics");
-        assert_eq!(analytics.profile.kind, ServiceKind::Postgres);
-        assert_eq!(analytics.profile.environment, Environment::Dev);
-        assert!(!analytics.profile.read_only);
-        assert_eq!(analytics.profile.host, "pg.internal");
-        assert_eq!(analytics.profile.port, Some(5432));
-        assert_eq!(analytics.profile.database.as_deref(), Some("analytics"));
-        assert_eq!(analytics.profile.tls, TlsMode::Require);
-        assert_eq!(analytics.profile.color, Some(ConnectionColor::Rose));
-        assert!(analytics.secret.is_none());
-        assert!(!analytics.has_password);
-        assert!(
-            analytics
-                .warnings
-                .iter()
-                .any(|warning| warning.contains("password"))
-        );
-        assert!(analytics.profile.validate().is_ok());
-        match &analytics.profile.auth {
-            AuthMethod::Credentials {
-                username,
-                secret_key,
-            } => {
-                assert_eq!(username, "pg_user");
-                assert_eq!(secret_key, &SecretKey::for_profile(analytics.profile.id));
-            }
-            other => panic!("expected credentials auth, got {other:?}"),
-        }
-
-        let sql_login = imported(&report, "ms-sql-uuid");
-        assert_eq!(sql_login.profile.kind, ServiceKind::Mssql);
-        assert_eq!(sql_login.profile.environment, Environment::Test);
-        assert!(
-            sql_login.profile.read_only,
-            "explicit read-only flag must be preserved on Test connections"
-        );
-        assert_eq!(sql_login.profile.color, Some(ConnectionColor::Amber));
-        assert!(sql_login.secret.is_none());
-        match &sql_login.profile.auth {
-            AuthMethod::Credentials { username, .. } => assert_eq!(username, "sa"),
-            other => panic!("expected credentials auth, got {other:?}"),
-        }
-        assert!(sql_login.profile.validate().is_ok());
-
-        let prod = imported(&report, "pg-prod-uuid");
-        assert_eq!(prod.profile.environment, Environment::Prod);
-        assert!(
-            prod.profile.read_only,
-            "Prod connections must always be read-only"
-        );
-        assert_eq!(prod.profile.color, Some(ConnectionColor::Emerald));
-        match &prod.profile.auth {
-            AuthMethod::Credentials { username, .. } => assert_eq!(username, "prod_user"),
-            other => panic!("expected credentials auth, got {other:?}"),
-        }
-        assert!(prod.profile.validate().is_ok());
-
-        assert_eq!(report.skipped.len(), 2);
-        assert_eq!(report.skipped[0].name, "Legacy MySQL");
-        assert_eq!(report.skipped[0].driver, "com.mysql.cj.jdbc.Driver");
-        assert_eq!(report.skipped[0].reason, UNSUPPORTED_DATABASE_REASON);
-        assert_eq!(report.skipped[1].name, "Local SQLite");
-        assert_eq!(report.skipped[1].driver, "org.sqlite.JDBC");
-        assert_eq!(report.skipped[1].reason, UNSUPPORTED_DATABASE_REASON);
     }
 
     #[test]
@@ -1754,49 +1595,6 @@ mod tests {
     }
 
     #[test]
-    fn skips_azure_ad_and_kerberos_mssql_authentication() {
-        let xml = r##"<project version="4">
-  <component name="DataSourceManagerImpl" format="xml">
-    <data-source source="LOCAL" name="Azure Integrated" uuid="azure-provider">
-      <driver-ref>sqlserver</driver-ref>
-      <jdbc-driver>com.microsoft.sqlserver.jdbc.SQLServerDriver</jdbc-driver>
-      <jdbc-url>jdbc:sqlserver://sql1.internal:1433;databaseName=app</jdbc-url>
-      <auth-provider>azure-ad-integrated</auth-provider>
-    </data-source>
-    <data-source source="LOCAL" name="AD Integrated" uuid="ad-integrated">
-      <driver-ref>sqlserver</driver-ref>
-      <jdbc-driver>com.microsoft.sqlserver.jdbc.SQLServerDriver</jdbc-driver>
-      <jdbc-url>jdbc:sqlserver://sql2.internal:1433;databaseName=app</jdbc-url>
-      <auth-provider>ActiveDirectoryIntegrated</auth-provider>
-    </data-source>
-    <data-source source="LOCAL" name="AD Password" uuid="ad-password">
-      <driver-ref>sqlserver</driver-ref>
-      <jdbc-driver>com.microsoft.sqlserver.jdbc.SQLServerDriver</jdbc-driver>
-      <jdbc-url>jdbc:sqlserver://sql3.internal:1433;databaseName=app;authentication=ActiveDirectoryPassword</jdbc-url>
-    </data-source>
-    <data-source source="LOCAL" name="Kerberos URL" uuid="kerberos-url">
-      <driver-ref>sqlserver</driver-ref>
-      <jdbc-driver>com.microsoft.sqlserver.jdbc.SQLServerDriver</jdbc-driver>
-      <jdbc-url>jdbc:sqlserver://sql4.internal:1433;databaseName=app;authenticationScheme=JavaKerberos</jdbc-url>
-    </data-source>
-  </component>
-</project>"##;
-        let report = import_from_xml_str(xml, None, "dataSources.xml").unwrap();
-        assert!(report.imported.is_empty(), "{:?}", report.imported);
-        assert_eq!(report.skipped.len(), 4);
-        for skipped in &report.skipped {
-            assert!(
-                skipped
-                    .reason
-                    .contains("Unsupported SQL Server authentication"),
-                "{}: {}",
-                skipped.name,
-                skipped.reason
-            );
-        }
-    }
-
-    #[test]
     fn classifies_common_prod_name_variants() {
         for name in [
             "prod",
@@ -1954,69 +1752,6 @@ mod tests {
             AuthMethod::Credentials { username, .. } => assert_eq!(username, "other_user"),
             other => panic!("expected credentials auth, got {other:?}"),
         }
-    }
-
-    #[test]
-    fn windows_auth_warns_about_explicit_username() {
-        let xml = r##"<project version="4">
-  <component name="DataSourceManagerImpl" format="xml">
-    <data-source source="LOCAL" name="Domain SQL" uuid="domain-sql">
-      <driver-ref>sqlserver</driver-ref>
-      <jdbc-driver>com.microsoft.sqlserver.jdbc.SQLServerDriver</jdbc-driver>
-      <jdbc-url>jdbc:sqlserver://sql.internal:1433;databaseName=dw</jdbc-url>
-    </data-source>
-  </component>
-</project>"##;
-        let local = r##"<project version="4">
-  <component name="dataSourceStorageLocal">
-    <data-source name="Domain SQL" uuid="domain-sql">
-      <user-name>CORP\alice</user-name>
-      <auth-provider>windows</auth-provider>
-    </data-source>
-  </component>
-</project>"##;
-        let report = import_from_xml_str(xml, Some(local), "dataSources.xml").unwrap();
-        let sql = imported(&report, "domain-sql");
-        assert_eq!(sql.profile.auth, AuthMethod::WindowsAuth);
-        assert!(
-            sql.warnings.iter().any(|warning| warning
-                == "Windows Auth uses the current Windows login — explicit domain username \
-                    'CORP\\alice' is not used"),
-            "{:?}",
-            sql.warnings
-        );
-    }
-
-    #[test]
-    fn reads_driver_properties_for_tls_and_integrated_security() {
-        let xml = r##"<project version="4">
-  <component name="DataSourceManagerImpl" format="xml">
-    <data-source source="LOCAL" name="Driver Props PG" uuid="driver-pg">
-      <driver-ref>postgresql</driver-ref>
-      <jdbc-driver>org.postgresql.Driver</jdbc-driver>
-      <jdbc-url>jdbc:postgresql://pg.internal:5432/app</jdbc-url>
-      <driver-properties>
-        <property name="sslmode" value="verify-full"/>
-      </driver-properties>
-    </data-source>
-    <data-source source="LOCAL" name="Driver Props SQL" uuid="driver-sql">
-      <driver-ref>sqlserver</driver-ref>
-      <jdbc-driver>com.microsoft.sqlserver.jdbc.SQLServerDriver</jdbc-driver>
-      <jdbc-url>jdbc:sqlserver://sql.internal:1433;databaseName=dw</jdbc-url>
-      <driver-properties>
-        <property name="encrypt" value="true"/>
-        <property name="trustServerCertificate" value="true"/>
-        <property name="integratedSecurity" value="true"/>
-      </driver-properties>
-    </data-source>
-  </component>
-</project>"##;
-        let report = import_from_xml_str(xml, None, "dataSources.xml").unwrap();
-        let pg = imported(&report, "driver-pg");
-        assert_eq!(pg.profile.tls, TlsMode::VerifyFull);
-        let sql = imported(&report, "driver-sql");
-        assert_eq!(sql.profile.tls, TlsMode::Require);
-        assert_eq!(sql.profile.auth, AuthMethod::WindowsAuth);
     }
 
     #[test]

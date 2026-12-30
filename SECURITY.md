@@ -23,11 +23,11 @@ If you are unsure whether an issue is security-sensitive, report it privately fi
 
 - **Secret storage:** Connection secrets are stored in the OS keyring through `SecretStore`. `profiles.json` stores connection metadata only, and secret material is redacted from logs, `Debug` output, and AI-assisted workflows.
 - **Read-only and Production guardrails:** Read-Only mode is enforced in the UI and every provider. SQL write paths are validated by the core SQL guard, and writes or privileged probes against Production connections require explicit confirmation and approval.
-- **Kestrel Copilot:** Copilot is read-only and scoped to a single environment. It redacts secrets, enforces row-value policy, and gates Production probes, logs, and data reads behind user approval.
+- **Anvil Copilot:** Copilot is read-only and scoped to a single environment. It redacts secrets, enforces row-value policy, and gates Production probes, logs, and data reads behind user approval.
 - **Isolated terminal and Kubernetes sessions:** Embedded terminal and Kubernetes sessions use isolated per-session directories with restricted permissions (`0700` for directories, `0600`/`0700` for files on Unix) and a dedicated `KUBECONFIG`. Stale session directories are swept after their leases expire.
-- **TLS stack:** Kestrel uses `rustls` with the `ring` backend only. OpenSSL, `native-tls`, and `aws-lc-rs` are banned and checked by `./scripts/check-tls-deps.sh` and CI.
-- **No telemetry:** Kestrel does not phone home or collect usage data.
+- **TLS stack:** Anvil uses `rustls` with the `ring` backend only. OpenSSL, `native-tls`, and `aws-lc-rs` are banned and checked by `./scripts/check-tls-deps.sh` and CI.
+- **No telemetry:** Anvil does not phone home or collect usage data.
 
 ## Scope
 
-In-scope reports include credential leakage, bypasses of Read-Only or Production confirmation guardrails, SQL guard bypasses, unsafe TLS configuration, path traversal or permission issues in terminal session handling, and vulnerabilities in Kestrel's own crates. Vulnerabilities in third-party dependencies should be reported upstream, but we welcome notice if they affect Kestrel.
+In-scope reports include credential leakage, bypasses of Read-Only or Production confirmation guardrails, SQL guard bypasses, unsafe TLS configuration, path traversal or permission issues in terminal session handling, and vulnerabilities in Anvil's own crates. Vulnerabilities in third-party dependencies should be reported upstream, but we welcome notice if they affect Anvil.

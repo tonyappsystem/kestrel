@@ -4,7 +4,7 @@
 //! single-line preview for drawing, these helpers always preserve the complete cell value so a
 //! copy never loses data.
 
-use kestrel_core::{CellValue, hex_bytes};
+use anvil_core::{CellValue, hex_bytes};
 
 /// Full clipboard text for one cell.
 ///
@@ -38,6 +38,151 @@ pub fn row_clipboard_tsv(row: &[CellValue]) -> String {
     out
 }
 
+/// Whole result as TSV (header + rows).
+pub fn result_tsv(result: &anvil_core::TabularResult) -> String {
+    let mut out = String::new();
+    for (i, col) in result.columns.iter().enumerate() {
+        if i > 0 {
+            out.push('\t');
+        }
+        push_tsv_field(&mut out, &col.name);
+    }
+    out.push('\n');
+    for row in &result.rows {
+        out.push_str(&row_clipboard_tsv(row));
+        out.push('\n');
+    }
+    out
+}
+
+fn push_csv_field(out: &mut String, s: &str) {
+    let needs = s.chars().any(|c| matches!(c, ',' | '"' | '\n' | '\r'));
+    if needs {
+        out.push('"');
+        for ch in s.chars() {
+            if ch == '"' {
+                out.push('"');
+            }
+            out.push(ch);
+        }
+        out.push('"');
+    } else {
+        out.push_str(s);
+    }
+}
+
+/// Whole result as CSV.
+pub fn result_csv(result: &anvil_core::TabularResult) -> String {
+    let mut out = String::new();
+    for (i, c) in result.columns.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        push_csv_field(&mut out, &c.name);
+    }
+    out.push('\n');
+    for row in &result.rows {
+        for (i, v) in row.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            if !v.is_null() {
+                push_csv_field(&mut out, &cell_clipboard_text(v));
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Whole result as JSON array of objects.
+pub fn result_json(result: &anvil_core::TabularResult) -> String {
+    let mut out = String::from("[\n");
+    for (ri, row) in result.rows.iter().enumerate() {
+        out.push_str("  {");
+        for (ci, (col, val)) in result.columns.iter().zip(row.iter()).enumerate() {
+            if ci > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&json_escape(&col.name));
+            out.push_str(": ");
+            let v = match val {
+                CellValue::Null => "null".to_string(),
+                CellValue::Bool(b) => b.to_string(),
+                CellValue::Int(n) => n.to_string(),
+                CellValue::Float(n) => {
+                    if n.is_finite() {
+                        n.to_string()
+                    } else {
+                        "null".to_string()
+                    }
+                }
+                CellValue::Text(s) | CellValue::Other(s) => json_escape(s),
+                CellValue::Bytes(b) => json_escape(&hex_bytes(b)),
+            };
+            out.push_str(&v);
+        }
+        out.push('}');
+        if ri + 1 < result.rows.len() {
+            out.push(',');
+        }
+        out.push('\n');
+    }
+    out.push(']');
+    out
+}
+
+/// Whole result as Markdown table.
+pub fn result_markdown(result: &anvil_core::TabularResult) -> String {
+    let mut out = String::new();
+    out.push('|');
+    for c in &result.columns {
+        out.push(' ');
+        out.push_str(&c.name.replace('|', "\\|"));
+        out.push_str(" |");
+    }
+    out.push('\n');
+    out.push('|');
+    for _ in &result.columns {
+        out.push_str(" --- |");
+    }
+    out.push('\n');
+    for row in &result.rows {
+        out.push('|');
+        for v in row {
+            out.push(' ');
+            let t = if v.is_null() {
+                "".to_string()
+            } else {
+                cell_clipboard_text(v)
+                    .replace('|', "\\|")
+                    .replace('\n', "<br>")
+            };
+            out.push_str(&t);
+            out.push_str(" |");
+        }
+        out.push('\n');
+    }
+    out
+}
+
 fn push_tsv_field(out: &mut String, text: &str) {
     let needs_quotes = text
         .chars()
@@ -60,7 +205,7 @@ fn push_tsv_field(out: &mut String, text: &str) {
 mod tests {
     use std::sync::Arc;
 
-    use kestrel_core::CellValue;
+    use anvil_core::CellValue;
 
     use super::{cell_clipboard_text, row_clipboard_tsv};
 

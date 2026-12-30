@@ -1,7 +1,7 @@
 import { startFlock } from './flock';
 
 type SiteTheme = 'dark' | 'light';
-const SITE_THEME_KEY = 'kestrel-site-theme';
+const SITE_THEME_KEY = 'anvil-site-theme';
 
 function readSiteTheme(): SiteTheme {
   try {
@@ -31,7 +31,7 @@ function applySiteTheme(theme: SiteTheme, persist: boolean): void {
     }
   }
 
-  window.dispatchEvent(new CustomEvent('kestrel:site-theme', { detail: { theme } }));
+  window.dispatchEvent(new CustomEvent('anvil:site-theme', { detail: { theme } }));
 }
 
 function initSiteTheme(): void {

@@ -1,8 +1,8 @@
-//! Installs the embedded Kestrel mark as the Windows window and taskbar icon.
+//! Installs the embedded Anvil mark as the Windows window and taskbar icon.
 //!
 //! This module deliberately avoids `build.rs` and an `.rc` resource: GPUI embeds its own
 //! Windows application manifest, so a second manifest resource collides with it at link time.
-//! Release builds stamp `crates/app/assets/kestrel.ico` into the executable as icon resource
+//! Release builds stamp `crates/app/assets/anvil.ico` into the executable as icon resource
 //! `#1` with `rcedit`, so the crisp multi-resolution frames are loaded straight from the
 //! module first. Dev builds without that resource fall back to the PNG icons compiled in with
 //! `include_bytes!` and decoded by Windows itself through `CreateIconFromResourceEx`.
@@ -121,7 +121,7 @@ pub fn apply_to_current_thread_windows() {
     }
 
     if context.applied == 0 {
-        tracing::debug!("no thread window was available for the Kestrel icon");
+        tracing::debug!("no thread window was available for the Anvil icon");
     }
 }
 
@@ -162,7 +162,7 @@ fn create_icons() -> Option<Icons> {
 
 /// Loads the executable's embedded `#1` icon resource at `size`.
 ///
-/// Release builds embed `kestrel.ico` via `rcedit --set-icon`, so Windows can pick the best
+/// Release builds embed `anvil.ico` via `rcedit --set-icon`, so Windows can pick the best
 /// matching frame itself. Dev builds have no icon resource and this returns `None`.
 fn load_resource_icon(size: i32) -> Option<Hicon> {
     // SAFETY: `GetModuleHandleW(null)` returns the handle of the running executable and has no
@@ -208,7 +208,7 @@ fn create_icon(png: &'static [u8], native_size: i32, desired_size: i32) -> Optio
     if icon.is_null() {
         tracing::warn!(
             desired_size,
-            "Windows could not decode the embedded Kestrel icon"
+            "Windows could not decode the embedded Anvil icon"
         );
         return None;
     }

@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use kestrel_core::{ExecutionPlan, NodeId, PlanNode, Severity};
+use anvil_core::{ExecutionPlan, NodeId, PlanNode, Severity};
 
 /// Width of one operator card in world units.
 pub const PLAN_CARD_W: f32 = 210.0;
@@ -268,7 +268,7 @@ fn heat_severity(plan: &ExecutionPlan, node: &PlanNode) -> Option<Severity> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kestrel_core::{
+    use anvil_core::{
         Dialect, ExplainMode, NodeKind, PlanCost, PlanFormat, PlanRows, PlanWarning, WarningKind,
     };
 

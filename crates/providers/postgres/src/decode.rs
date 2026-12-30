@@ -1,7 +1,7 @@
 //! Decoding of PostgreSQL binary result values into [`CellValue`]s.
 //!
 //! Every value is fetched through [`RawValue`] so this module owns the mapping from Postgres type
-//! OIDs to Kestrel values. Decoding is deliberately total: malformed payloads become
+//! OIDs to Anvil values. Decoding is deliberately total: malformed payloads become
 //! `CellValue::Other("<decode error: ...>")` instead of panicking, because a single unexpected
 //! column must never take the whole query result down.
 
@@ -9,9 +9,9 @@ use std::error::Error;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 
+use anvil_core::CellValue;
+use anvil_core::export::hex_bytes;
 use chrono::{NaiveDate, NaiveDateTime, TimeDelta};
-use kestrel_core::CellValue;
-use kestrel_core::export::hex_bytes;
 use postgres_types::{FromSql, Kind, Type};
 
 use crate::numeric;
