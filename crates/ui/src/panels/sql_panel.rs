@@ -4278,11 +4278,17 @@ impl SqlPanel {
         .detach();
     }
 
-    fn firebird_health(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn run_firebird_sql(&mut self, sql: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.profile.kind != ServiceKind::Firebird {
             return;
         }
-        let sql = r#"-- Firebird health (MON$) - OIT/OAT/Next gap
+        self.set_editor_text(sql.to_string(), window, cx);
+        self.run_query(window, cx);
+    }
+
+    fn firebird_health(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_firebird_sql(
+            r#"-- Firebird health (MON$) - OIT/OAT/Next gap
 select
   trim(coalesce(mon$database_name,'')) as database_name,
   coalesce(mon$oldest_transaction,0) as oit,
@@ -4292,9 +4298,82 @@ select
   (coalesce(mon$next_transaction,0)-coalesce(mon$oldest_transaction,0)) as oit_gap,
   coalesce(mon$page_size,0) as page_size,
   coalesce(mon$page_buffers,0) as page_buffers
-from mon$database"#;
-        self.set_editor_text(sql.to_string(), window, cx);
-        self.run_query(window, cx);
+from mon$database"#,
+            window,
+            cx,
+        );
+    }
+
+    fn firebird_attachments(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_firebird_sql(
+            r#"-- Firebird active attachments
+select
+  mon$attachment_id as attachment_id,
+  trim(coalesce(mon$user,'')) as user_name,
+  trim(coalesce(mon$remote_address,'')) as remote_address,
+  trim(coalesce(mon$remote_process,'')) as remote_process,
+  mon$state as state,
+  mon$timestamp as connected_at
+from mon$attachments
+order by mon$attachment_id desc"#,
+            window,
+            cx,
+        );
+    }
+
+    fn firebird_transactions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_firebird_sql(
+            r#"-- Firebird active transactions
+select
+  mon$transaction_id as tx_id,
+  mon$attachment_id as attachment_id,
+  mon$state as state,
+  mon$timestamp as started_at,
+  mon$top_transaction as top_tx,
+  mon$oldest_transaction as oit,
+  mon$oldest_active as oat,
+  mon$isolation_mode as isolation_mode,
+  mon$lock_timeout as lock_timeout,
+  mon$read_only as read_only
+from mon$transactions
+order by mon$transaction_id desc"#,
+            window,
+            cx,
+        );
+    }
+
+    fn firebird_statements(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_firebird_sql(
+            r#"-- Firebird active statements
+select
+  mon$statement_id as statement_id,
+  mon$attachment_id as attachment_id,
+  mon$state as state,
+  mon$timestamp as started_at,
+  trim(coalesce(mon$sql_text,'')) as sql_text
+from mon$statements
+where coalesce(mon$sql_text,'') <> ''
+order by mon$timestamp desc"#,
+            window,
+            cx,
+        );
+    }
+
+    fn firebird_users(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_firebird_sql(
+            r#"-- Firebird users (SEC$USERS; may require privileges)
+select
+  trim(coalesce(sec$user_name,'')) as user_name,
+  trim(coalesce(sec$first_name,'')) as first_name,
+  trim(coalesce(sec$last_name,'')) as last_name,
+  sec$admin as is_admin,
+  sec$active as is_active,
+  trim(coalesce(sec$plugin,'')) as plugin
+from sec$users
+order by sec$user_name"#,
+            window,
+            cx,
+        );
     }
 
     fn backup_sqlite(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
@@ -5551,18 +5630,47 @@ from mon$database"#;
                 )
             })
             .when(self.profile.kind == ServiceKind::Firebird, |this| {
+                let view = cx.entity().downgrade();
                 this.child(
-                    Button::new("firebird-health")
+                    Button::new("firebird-tools")
                         .ghost()
                         .xsmall()
-                        .label("FB Health")
-                        .tooltip(
-                            "Show Firebird MON$ health (OIT/OAT/Next gap, attachments, statements)",
-                        )
+                        .label("FB Tools")
+                        .tooltip("Firebird health/monitor quick queries")
                         .disabled(!connected)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.firebird_health(window, cx);
-                        })),
+                        .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+                            let v1 = view.clone();
+                            let v2 = view.clone();
+                            let v3 = view.clone();
+                            let v4 = view.clone();
+                            let v5 = view.clone();
+                            menu.min_w(px(220.))
+                                .item(PopupMenuItem::new("Health (MON$DATABASE)").on_click(
+                                    move |_, window, cx| {
+                                        let _ = v1.update(cx, |this, cx| this.firebird_health(window, cx));
+                                    },
+                                ))
+                                .item(PopupMenuItem::new("Attachments").on_click(
+                                    move |_, window, cx| {
+                                        let _ = v2.update(cx, |this, cx| this.firebird_attachments(window, cx));
+                                    },
+                                ))
+                                .item(PopupMenuItem::new("Transactions").on_click(
+                                    move |_, window, cx| {
+                                        let _ = v3.update(cx, |this, cx| this.firebird_transactions(window, cx));
+                                    },
+                                ))
+                                .item(PopupMenuItem::new("Statements").on_click(
+                                    move |_, window, cx| {
+                                        let _ = v4.update(cx, |this, cx| this.firebird_statements(window, cx));
+                                    },
+                                ))
+                                .item(PopupMenuItem::new("Users (SEC$USERS)").on_click(
+                                    move |_, window, cx| {
+                                        let _ = v5.update(cx, |this, cx| this.firebird_users(window, cx));
+                                    },
+                                ))
+                        }),
                 )
             });
 

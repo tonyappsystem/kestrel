@@ -909,7 +909,11 @@ fn cell_to_sql_type(value: &CellValue) -> SqlType {
 #[async_trait]
 impl SqlAdminProvider for FirebirdProvider {
     fn admin_object_kinds(&self) -> &'static [AdminObjectKind] {
-        &[AdminObjectKind::Roles, AdminObjectKind::DatabasePrincipals]
+        &[
+            AdminObjectKind::Roles,
+            AdminObjectKind::DatabasePrincipals,
+            AdminObjectKind::ServerPrincipals,
+        ]
     }
 
     async fn list_admin_objects(&self, kind: AdminObjectKind) -> CoreResult<AdminObjectList> {
@@ -936,7 +940,7 @@ impl SqlAdminProvider for FirebirdProvider {
                 }
                 Ok(AdminObjectList { objects, partial: false })
             }),
-            AdminObjectKind::DatabasePrincipals => self.with_connection(|conn| {
+            AdminObjectKind::DatabasePrincipals | AdminObjectKind::ServerPrincipals => self.with_connection(|conn| {
                 // SEC$USERS exists in FB 2.5+/3.0+. Best-effort.
                 let rows: Vec<Row> = match conn.query(
                     "SELECT TRIM(SEC$USER_NAME), COALESCE(SEC$ADMIN,0), COALESCE(SEC$ACTIVE,0) FROM SEC$USERS ORDER BY 1",
